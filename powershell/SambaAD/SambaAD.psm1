@@ -1,16 +1,27 @@
 Set-StrictMode -Version Latest
 
-# Install-Module copies the module folder and nothing else, so a module from the
-# gallery holds its backend beside itself, and runs it through the interpreter
-# the Debian Python packages install for, since unpacking drops execute bits. -E
-# keeps a stray PYTHONPATH from loading code out of the current directory.
+# A standalone module, the folder Install-SambaAD.ps1, Install-Module or a plain
+# copy leaves, holds its backend beside itself and runs it through a Python
+# interpreter, since unpacking drops execute bits. On Linux that is the
+# interpreter the Debian Python packages install for; on Windows it is python.exe
+# from PATH, or the py launcher. -E keeps a stray PYTHONPATH from loading code
+# out of the current directory.
 $script:BundledBackend = Join-Path $PSScriptRoot 'backend/samba_ad_backend.py'
 $script:BackendArguments = @()
 $script:BackendCommand = if ($env:SAMBA_POWERSHELL_BACKEND) {
     $env:SAMBA_POWERSHELL_BACKEND
 } elseif ([System.IO.File]::Exists($script:BundledBackend)) {
     $script:BackendArguments = @('-B', '-E', $script:BundledBackend)
-    '/usr/bin/python3'
+    if ($IsWindows) {
+        $found = Get-Command -Name 'python.exe', 'py.exe' -CommandType Application `
+            -ErrorAction Ignore | Select-Object -First 1
+        if ($found -and $found.Name -eq 'py.exe') {
+            $script:BackendArguments = @('-3') + $script:BackendArguments
+        }
+        if ($found) { $found.Source } else { 'python.exe' }
+    } else {
+        '/usr/bin/python3'
+    }
 } else {
     'samba-ad-backend'
 }
@@ -100,7 +111,8 @@ function Invoke-SambaADBackend {
             -not (Test-SambaADExecutable -Path $command.Source))) {
         return New-SambaADFailure -ErrorId 'SambaAD.BackendUnavailable' `
             -Category ResourceUnavailable `
-            -Message "The backend '$script:BackendCommand' was not found or is not executable."
+            -Message ("The backend '$script:BackendCommand' was not found or is not executable." +
+                $(if ($script:BackendArguments.Count) { ' Install Python 3.11 or later.' }))
     }
     $script:RunnableBackend = $command.Source
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()

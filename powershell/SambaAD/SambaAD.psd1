@@ -5,7 +5,7 @@
     Author = 'HardenSamba'
     CompanyName = 'HardenSamba'
     Copyright = '(c) HardenSamba contributors'
-    Description = 'Active Directory cmdlets on Linux for Samba AD, over Kerberos-authenticated LDAP. Needs the Debian packages python3-ldap and libsasl2-modules-gssapi-mit.'
+    Description = 'Harden Box for Samba AD: Active Directory cmdlets for Samba AD, over Kerberos-authenticated LDAP. Needs Python 3.11 or later with python-ldap, on Debian the packages python3-ldap and libsasl2-modules-gssapi-mit.'
     PowerShellVersion = '7.4'
     CompatiblePSEditions = @('Core')
     FunctionsToExport = @('Get-ADUser', 'Get-ADComputer', 'Get-ADGroup', 'Get-ADObject')
@@ -15,9 +15,9 @@
     FormatsToProcess = @('SambaAD.Format.ps1xml')
     PrivateData = @{
         PSData = @{
-            Tags = @('ActiveDirectory', 'Samba', 'Kerberos', 'LDAP', 'Linux', 'PSEdition_Core')
-            ProjectUri = 'https://github.com/HardenSamba/samba-powershell'
-            LicenseUri = 'https://github.com/HardenSamba/samba-powershell/blob/main/LICENSE'
+            Tags = @('HardenBox', 'ActiveDirectory', 'Samba', 'Kerberos', 'LDAP', 'Linux', 'PSEdition_Core')
+            ProjectUri = 'https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell'
+            LicenseUri = 'https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell/blob/main/LICENSE'
         }
     }
 }

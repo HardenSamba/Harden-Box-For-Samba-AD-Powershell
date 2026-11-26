@@ -8,6 +8,11 @@ installed; its header lists the modes, and
 only where that is the point, as CI does in a fresh container through
 `package/ci_install.sh`, after `package/ci_build.sh` built the package.
 
+`test_install.ps1` runs `Install-SambaAD.ps1` into throwaway directories and
+checks the standalone folder it leaves; it needs PowerShell and Python only,
+runs unprivileged and writes nowhere else. `test_package.sh standalone` checks
+the same installer for every user, as root.
+
 `test_gallery.ps1` publishes the module to a throwaway local repository and
 installs it from there with `Install-PSResource` and with `Install-Module`, in a
 throwaway home. `package/test_apt_archive.sh` publishes the package into a

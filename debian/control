@@ -9,7 +9,7 @@ Build-Depends: debhelper-compat (= 13),
                python3-pytest <!nocheck>,
                python3-setuptools
 Standards-Version: 4.6.2
-Homepage: https://github.com/HardenSamba/samba-powershell
+Homepage: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell
 Rules-Requires-Root: no
 
 Package: samba-powershell
@@ -20,11 +20,14 @@ Depends: libsasl2-modules-gssapi-mit,
          ${misc:Depends},
          ${python3:Depends}
 Recommends: krb5-user
-Description: PowerShell cmdlets for Samba Active Directory administration
- Provides the Active Directory cmdlets Windows administrators know, such as
- Get-ADUser, Get-ADComputer, Get-ADGroup and Get-ADObject, on Linux, so a Samba
- domain can be administered from a terminal without a Windows workstation.
+Description: Harden Box for Samba AD, PowerShell cmdlets for Samba Active Directory
+ Harden Box for Samba AD is the SambaAD PowerShell module. It provides the
+ Active Directory cmdlets Windows administrators know, such as Get-ADUser,
+ Get-ADComputer, Get-ADGroup and Get-ADObject, on Linux, so a Samba domain can
+ be administered from a terminal without a Windows workstation.
  .
- The cmdlets are a PowerShell module backed by a Python process that reads the
- directory over LDAP, encrypted and authenticated with the caller's Kerberos
- ticket. Nothing but Samba's own LDAP server is needed on the domain controller.
+ Every user of the machine loads it with Import-Module SambaAD, or by naming a
+ cmdlet. The cmdlets are a PowerShell module backed by a Python process that
+ reads the directory over LDAP, encrypted and authenticated with the caller's
+ Kerberos ticket. Nothing but Samba's own LDAP server is needed on the domain
+ controller.

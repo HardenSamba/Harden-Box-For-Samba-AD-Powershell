@@ -1,6 +1,10 @@
-# samba-powershell
+# Harden Box for Samba AD
 
 > PowerShell on Linux for Samba Active Directory administration.
+
+The PowerShell module is named **Harden Box for Samba AD** and is imported as
+`SambaAD`: `Import-Module SambaAD`. The repository, the Debian package and the
+manifest keep the name `samba-powershell`.
 
 Administering a Samba Active Directory domain from a terminal today means
 `samba-tool`, `ldbsearch` and raw LDAP filters. Every administrator who came
@@ -30,7 +34,7 @@ What is actually in this repository today:
 | A `SambaAD` PowerShell module with four read cmdlets | `-Filter`, `-LDAPFilter`, `-SearchBase` and paging |
 | Identity by distinguished name, GUID, SID or account name | A package published to the ecosystem archive |
 | Offline Python and PowerShell tests, and a live acceptance harness | Any contract or coding standard check in CI |
-| Debian packaging under `debian/`, and `install.sh` for a system without the archive | A configuration file, or code that reads one |
+| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `install.sh` for a system without the archive; `Install-SambaAD.ps1` for a standalone module on Linux or Windows | A configuration file, or code that reads one |
 | A CI workflow on plain Debian: `mypy --strict`, pytest, the PowerShell tests, and the package built, linted, installed and purged | |
 | `MODULE.yaml`, declaring the intended surface | |
 
@@ -164,6 +168,35 @@ Import-Module SambaAD
 The module holds its own backend, but a gallery cannot install a Debian package,
 so `python3-ldap`, `libsasl2-modules-gssapi-mit` and `krb5-user` must be there
 first; a cmdlet names the first two when they are not. Use the package or the gallery on one system, not both.
+
+### The standalone module, on Linux or Windows
+
+`Install-SambaAD.ps1` installs the module as one standalone folder, `SambaAD`,
+holding the cmdlets and their backend, for every user of the machine. It runs
+under PowerShell 7.4 or later on Linux and on Windows, and contacts no server:
+no domain controller, ADWS service or Kerberos ticket is needed to install.
+
+```powershell
+sudo pwsh ./Install-SambaAD.ps1               # every user; on Windows, an elevated pwsh
+pwsh ./Install-SambaAD.ps1 -Scope CurrentUser # the calling user only
+pwsh ./Install-SambaAD.ps1 -Destination ./dist # stage dist/SambaAD to deploy by hand
+sudo pwsh ./Install-SambaAD.ps1 -Uninstall
+```
+
+The staged `dist/SambaAD` folder is the whole module: copied to
+`/usr/local/share/powershell/Modules/` on Debian, it is found by every `pwsh` with
+`Import-Module SambaAD`. The cmdlets need Python 3.11 or later with python-ldap at
+run time; the installer warns when they are missing and installs all the same.
+On Windows the installation and the import are supported; reading a directory
+from Windows needs a Python with python-ldap and Kerberos SASL, which has not
+been tried. [`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the
+details.
+
+### Building the package
+
+`sh tools/build_deb.sh` builds `dist/samba-powershell_<version>_all.deb` from a
+checkout, without root; `sudo apt install ./dist/samba-powershell_*_all.deb`
+installs it.
 
 ### Without the archive
 

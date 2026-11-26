@@ -2,7 +2,8 @@
 #
 # Installs and exercises the built package in a fresh debian:stable container,
 # by the steps docs/packaging.md documents and nothing else, then the manual
-# installation. CI runs it after ci_build.sh, in a new container:
+# installation and the standalone one. CI runs it after ci_build.sh, in a new
+# container:
 #
 #   docker run --rm -v "$PWD:/src" -w /src debian:stable sh tests/package/ci_install.sh
 #
@@ -28,4 +29,6 @@ deb=$(ls dist/samba-powershell_*_all.deb)
 sh tests/test_package.sh deb "$deb"
 sh tests/test_package.sh coexist "$deb"
 sh tests/test_package.sh manual
+sh tests/test_package.sh standalone
+pwsh -NoProfile -NonInteractive -File tests/test_install.ps1
 pwsh -NoProfile -NonInteractive -File tests/test_gallery.ps1

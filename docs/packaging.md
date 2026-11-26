@@ -174,6 +174,52 @@ to install beside the package without `-Force`, and with it a user's own copy
 shadows the package's. `-Scope AllUsers` would write through the package's link
 into files dpkg owns.
 
+## The standalone module
+
+`Install-SambaAD.ps1`, at the repository root, installs Harden Box for Samba AD
+as one standalone folder: the `SambaAD` module with its backend inside it, under
+`backend/`, the same layout the gallery ships. It is a PowerShell script, so it
+runs wherever PowerShell 7.4 or later does, Linux or Windows, and needs neither
+`sh` nor a package manager:
+
+| Scope | Linux | Windows |
+|---|---|---|
+| `AllUsers`, the default | `/usr/local/share/powershell/Modules/SambaAD` | `%ProgramFiles%\PowerShell\Modules\SambaAD` |
+| `CurrentUser` | `~/.local/share/powershell/Modules/SambaAD` | `Documents\PowerShell\Modules\SambaAD` |
+
+```powershell
+sudo pwsh ./Install-SambaAD.ps1                 # every user of the machine
+pwsh ./Install-SambaAD.ps1 -Scope CurrentUser
+pwsh ./Install-SambaAD.ps1 -Destination ./dist  # stages dist/SambaAD, nothing else
+pwsh ./Install-SambaAD.ps1 -Source ./dist/SambaAD -Scope CurrentUser
+sudo pwsh ./Install-SambaAD.ps1 -Uninstall
+```
+
+`-Destination` names any parent directory, which is how the folder is staged to
+be deployed by hand: `dist/SambaAD` copied into a module path is a complete
+installation, loaded with `Import-Module SambaAD`. `-Source` installs such a
+staged folder instead of the checkout.
+
+The installation reaches no server. It does not look for a domain controller,
+for the ADWS service or for a Kerberos ticket; those matter only when a cmdlet
+runs. A missing Python or python-ldap is a warning: the module installs and
+imports, and a cmdlet then names what is missing, with
+`SambaAD.BackendUnavailable` or `SambaAD.ClientUnavailable`.
+
+It writes directories 0755 and files 0644 whatever the umask, the directories it
+creates on the way included, so every user can load the module. It assembles the
+module beside its final place and moves it over the previous one. It refuses a
+link, which on Debian is the package's, and a folder that is not a SambaAD
+module. `-Uninstall` removes the folder, and the module directories it leaves
+empty.
+
+On Linux the module runs its backend with `/usr/bin/python3`. On Windows it uses
+`python.exe` from `PATH`, or the `py` launcher. Installing and importing on
+Windows is supported; reading a directory from Windows needs a Python with
+python-ldap and a Kerberos SASL mechanism there, which has not been tried.
+
+Use one installation per system: the package, `install.sh` or this one.
+
 ## Publishing a release
 
 Pushing a version tag runs `.github/workflows/release.yml`, in this order: merge
@@ -209,9 +255,14 @@ On Debian, from the repository root:
 ```bash
 sudo apt install build-essential debhelper dh-python pybuild-plugin-pyproject \
   python3-all python3-setuptools python3-pytest lintian
-dpkg-buildpackage -us -uc -b
-lintian ../samba-powershell_*.deb
+sh tools/build_deb.sh
+lintian dist/samba-powershell_*.deb
+sudo apt install ./dist/samba-powershell_*_all.deb
 ```
+
+`tools/build_deb.sh` needs no root. It names any missing build dependency before
+it builds, runs `dpkg-buildpackage -us -uc -b`, moves the package from beside
+the checkout into `dist/` and cleans the tree.
 
 The build runs the repository's test suite, `PYTHONPATH=src python3 -m pytest
 tests`, unless `DEB_BUILD_OPTIONS=nocheck` is set. `pybuild-plugin-pyproject` is
@@ -307,7 +358,12 @@ packages and the checkout:
    another user than root, and that `install.sh --uninstall` restores the
    system.
 
-6. `tests/test_gallery.ps1` publishes the module to a throwaway local repository
+6. `tests/test_package.sh standalone` runs `Install-SambaAD.ps1` for every user
+   under umask 077, twice, and makes the same checks as `manual`, as root and as
+   `nobody`, with no backend outside the module; `tests/test_install.ps1` checks
+   the installer into throwaway directories, unprivileged.
+
+7. `tests/test_gallery.ps1` publishes the module to a throwaway local repository
    and installs it with `Install-PSResource` and with `Install-Module`, in a
    throwaway home, and runs the cmdlets from there.
 

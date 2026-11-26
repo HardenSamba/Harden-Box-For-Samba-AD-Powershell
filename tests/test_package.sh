@@ -7,9 +7,10 @@
 #   sh tests/test_package.sh deb ../samba-powershell_0.1.0-1_all.deb
 #   sh tests/test_package.sh coexist ../samba-powershell_0.1.0-1_all.deb
 #   sh tests/test_package.sh manual
+#   sh tests/test_package.sh standalone
 #
 # deb installs the package, coexist installs it over a manual installation,
-# manual runs install.sh. Each checks, as root and as the unprivileged user
+# manual runs install.sh, standalone runs Install-SambaAD.ps1. Each checks, as root and as the unprivileged user
 # nobody, that the cmdlets complete and resolve in a fresh pwsh with no
 # Import-Module and that the module is listed where it belongs; that every path
 # the installation added, maintainer scripts included, is declared in
@@ -165,6 +166,32 @@ manual_mode() {
     echo "test_package: install.sh installs, works, declares its writes and uninstalls clean"
 }
 
+# Install-SambaAD.ps1 for every user: the standalone module, backend inside,
+# where every pwsh looks, with no package and no install.sh.
+standalone_mode() {
+    installer="$ROOT/Install-SambaAD.ps1"
+    snapshot >"$WORK/before"
+    (umask 077 && pwsh -NoProfile -NonInteractive -File "$installer")
+    (umask 077 && pwsh -NoProfile -NonInteractive -File "$installer")
+    added_since "$WORK/before" | check_declared
+    [ -f "$LINK/backend/samba_powershell/cli.py" ] && [ ! -L "$LINK" ] \
+        || fail "Install-SambaAD.ps1 did not install a standalone module directory"
+    [ ! -e /usr/local/bin/samba-ad-backend ] && ! command -v samba-ad-backend >/dev/null 2>&1 \
+        || fail "a backend outside the module would answer in its place"
+    check_module "$LINK"
+    home=$(mktemp -d "$WORK/nobody.XXXXXX")
+    chown nobody "$home"
+    if runuser -u nobody -- env HOME="$home" pwsh -NoProfile -NonInteractive \
+            -File "$installer" -Uninstall >"$WORK/nobody.log" 2>&1; then
+        fail "Install-SambaAD.ps1 -Uninstall ran as an unprivileged user"
+    fi
+    grep -q 'was refused' "$WORK/nobody.log" \
+        || fail "Install-SambaAD.ps1 -Uninstall as nobody failed otherwise: $(cat "$WORK/nobody.log")"
+    pwsh -NoProfile -NonInteractive -File "$installer" -Uninstall
+    assert_restored "$WORK/before"
+    echo "test_package: Install-SambaAD.ps1 installs for every user, works, declares its writes and uninstalls clean"
+}
+
 [ "$(id -u)" -eq 0 ] || fail "run as root on a disposable system"
 
 case "${1:-}" in
@@ -175,7 +202,10 @@ case "${1:-}" in
     manual)
         manual_mode
         ;;
+    standalone)
+        standalone_mode
+        ;;
     *)
-        fail "usage: sh tests/test_package.sh deb|coexist FILE.deb | manual"
+        fail "usage: sh tests/test_package.sh deb|coexist FILE.deb | manual | standalone"
         ;;
 esac
