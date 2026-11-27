@@ -14,6 +14,8 @@ from samba_powershell.values import (
     decode_sid,
     is_enabled,
 )
+from samba_powershell.values.times import interval_time_text
+from samba_powershell.values.typed import converted
 
 # S-1-5-21-1004336348-1177238915-682003330-512, the domain administrators.
 DOMAIN_ADMINS = bytes(
@@ -72,6 +74,20 @@ def test_interval_time_handles_its_sentinels(
     expected: datetime | None,
 ) -> None:
     assert decode_interval_time(raw) == expected
+
+
+# An interval time keeps its hundred-nanosecond digit as text, one more digit
+# than a datetime holds, and "never" stays nothing.
+def test_interval_time_text_keeps_every_digit() -> None:
+    assert interval_time_text(134_401_613_402_072_497) == "2026-11-26T10:09:00.2072497+00:00"
+    assert interval_time_text(133_000_000_000_000_000) == "2022-06-18T04:26:40.0000000+00:00"
+    assert interval_time_text(0) is None
+
+
+# pwdLastSet as the directory sends it reaches JSON with that same precision.
+def test_interval_attribute_converts_without_truncation() -> None:
+    sent = converted("pwdlastset", "134401613402072497", "2.5.5.16")
+    assert sent == "2026-11-26T10:09:00.2072497+00:00"
 
 
 # A generalised time carries an explicit UTC zone once decoded.

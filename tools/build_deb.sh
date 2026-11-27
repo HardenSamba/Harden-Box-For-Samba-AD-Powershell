@@ -1,13 +1,17 @@
 #!/bin/sh
 #
 # Builds the samba-powershell Debian package from this checkout and leaves it
-# in dist/, with nothing left behind in the tree or beside it:
+# in dist/:
 #
 #   sh tools/build_deb.sh
 #
-# It needs no root. The build dependencies are the ones debian/control names;
-# when one is missing it says which and how to install them, before anything
-# is built. The repository's test suite runs as part of the build, unless
+# It needs no root. The build runs in a temporary copy of the checkout, so it
+# leaves nothing else behind, in the tree or beside it, whether it succeeds or
+# fails, and the clean step of a Debian build, which removes work files such as
+# *.orig, *.rej and editor backups, never runs on the checkout itself. The
+# build dependencies are the ones debian/control names; when one is missing it
+# says which and how to install them, before anything is built. The
+# repository's test suite runs as part of the build, unless
 # DEB_BUILD_OPTIONS=nocheck is set. Install the result with:
 #
 #   sudo apt install ./dist/samba-powershell_<version>_all.deb
@@ -28,18 +32,20 @@ missing=$(dpkg-checkbuilddeps 2>&1) \
     || fail "$missing; run: sudo apt build-dep ./"
 
 version=$(dpkg-parsechangelog -S Version)
-# dpkg-buildpackage writes beside the checkout; anything of this version there
-# already is not this build's and is left alone rather than swept into dist/.
-for stale in ../samba-powershell_"$version"_*; do
-    [ ! -e "$stale" ] || fail "$stale is in the way; move it first"
-done
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 1' HUP INT TERM
 
-dpkg-buildpackage -us -uc -b
-mkdir -p dist
-mv ../samba-powershell_"$version"_* dist/
-dh_clean
+# dpkg-buildpackage writes its results beside the tree it builds, here inside
+# the temporary directory. The copy leaves out the repository's history and
+# earlier results, which the build does not read.
+mkdir "$WORK/samba-powershell"
+tar -c --exclude=./.git --exclude=./dist -f - . | tar -x -C "$WORK/samba-powershell" -f -
+(cd "$WORK/samba-powershell" && dpkg-buildpackage -us -uc -b)
 
 deb="dist/samba-powershell_${version}_all.deb"
+mkdir -p dist
+mv "$WORK"/samba-powershell_"$version"_* dist/
 [ -f "$deb" ] || fail "the build left no $deb"
 dpkg-deb --info "$deb"
 dpkg-deb --contents "$deb"

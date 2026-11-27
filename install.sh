@@ -14,8 +14,10 @@
 #   /usr/local/share/powershell/Modules/SambaAD/        the PowerShell module
 #
 # It refuses to run while the package is installed, since both would answer to
-# the same command. It checks its own result before it reports success. It is
-# idempotent: running it again replaces the files with the checkout's.
+# the same command, and leaves alone a standalone module, the folder
+# Install-SambaAD.ps1 installs with its backend inside. It checks its own result
+# before it reports success. It is idempotent: running it again replaces the
+# files with the checkout's.
 #
 # Usage: sh install.sh [--uninstall]
 
@@ -59,7 +61,12 @@ uninstall() {
     if [ -L "$MODULE" ]; then
         refuse_link "remove the package with apt instead"
     fi
-    rm -rf "$LIB" "$MODULE"
+    if [ -d "$MODULE/backend" ]; then
+        warn "$MODULE is a standalone module and was left; remove it with 'pwsh Install-SambaAD.ps1 -Uninstall'"
+        rm -rf "$LIB"
+    else
+        rm -rf "$LIB" "$MODULE"
+    fi
     rm -f "$LAUNCHER"
     rmdir --ignore-fail-on-non-empty "$MODULES" /usr/local/share/powershell 2>/dev/null || true
     echo "$NAME: removed the manual installation"
@@ -132,6 +139,9 @@ if package_installed; then
 fi
 if [ -L "$MODULE" ]; then
     refuse_link "purge the package first"
+fi
+if [ -d "$MODULE/backend" ]; then
+    fail "$MODULE is a standalone module; remove it first with 'pwsh Install-SambaAD.ps1 -Uninstall'"
 fi
 [ -x "$PYTHON" ] || fail "python3 is required ($PYTHON, package python3)"
 "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' \

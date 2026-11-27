@@ -1,34 +1,36 @@
 Set-StrictMode -Version Latest
 
 # A standalone module, the folder Install-SambaAD.ps1, Install-Module or a plain
-# copy leaves, holds its backend beside itself and runs it through a Python
-# interpreter, since unpacking drops execute bits. On Linux that is the
-# interpreter the Debian Python packages install for; on Windows it is python.exe
-# from PATH, or the py launcher. -E keeps a stray PYTHONPATH from loading code
-# out of the current directory.
+# copy leaves, holds its backend beside itself, under backend/, and runs it
+# through a Python interpreter, since unpacking drops execute bits. On Linux
+# that is the interpreter the Debian Python packages install for; on Windows it
+# is looked for at the first read, by Find-SambaADPython. -E keeps a stray
+# PYTHONPATH from loading code out of the current directory. The backend folder
+# alone decides the layout, readable or not, so a copy the calling user cannot
+# read says so instead of running the backend of another installation.
 $script:BundledBackend = Join-Path $PSScriptRoot 'backend/samba_ad_backend.py'
+$script:Bundled = -not $env:SAMBA_POWERSHELL_BACKEND -and
+    [System.IO.Directory]::Exists((Join-Path $PSScriptRoot 'backend'))
 $script:BackendArguments = @()
+if ($script:Bundled) {
+    $script:BackendArguments = @('-B', '-E', $script:BundledBackend)
+}
+$script:FindPython = $script:Bundled -and $IsWindows
 $script:BackendCommand = if ($env:SAMBA_POWERSHELL_BACKEND) {
     $env:SAMBA_POWERSHELL_BACKEND
-} elseif ([System.IO.File]::Exists($script:BundledBackend)) {
-    $script:BackendArguments = @('-B', '-E', $script:BundledBackend)
-    if ($IsWindows) {
-        $found = Get-Command -Name 'python.exe', 'py.exe' -CommandType Application `
-            -ErrorAction Ignore | Select-Object -First 1
-        if ($found -and $found.Name -eq 'py.exe') {
-            $script:BackendArguments = @('-3') + $script:BackendArguments
-        }
-        if ($found) { $found.Source } else { 'python.exe' }
-    } else {
-        '/usr/bin/python3'
-    }
-} else {
+} elseif (-not $script:Bundled) {
     'samba-ad-backend'
+} elseif ($script:FindPython) {
+    'python.exe'
+} else {
+    '/usr/bin/python3'
 }
 
-# The backend path last found executable, so the test -x probe, a process of its
-# own, runs once per session rather than once per object.
+# The backend path last found executable, and whether the backend a standalone
+# folder carries was found readable, so the test probes, each a process of its
+# own, run once per session rather than once per object.
 $script:RunnableBackend = $null
+$script:ReadableBundle = $false
 
 # ConvertFrom-Json turns any text shaped like a date into a DateTime. Where it
 # can be told not to, PowerShell 7.5 onwards, only the properties the backend
@@ -65,21 +67,25 @@ function New-SambaADFailure {
     )
 }
 
-# Whether the calling user may execute a file, asked the way execve judges it,
-# through test -x: a missing execute bit, one only others hold, or a dangling
-# link is refused before Start() can throw.
+# Whether the calling user may execute a file, or read it with -Access '-r',
+# asked the way the system judges it, through test: a missing bit, one only
+# others hold, or a dangling link is refused before Start() can throw.
 function Test-SambaADExecutable {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Path
+        [string]$Path,
+
+        [Parameter()]
+        [ValidateSet('-x', '-r')]
+        [string]$Access = '-x'
     )
 
     if ($IsWindows -or -not [System.IO.File]::Exists('/usr/bin/test')) {
         return $true
     }
     $probeInfo = [System.Diagnostics.ProcessStartInfo]::new('/usr/bin/test')
-    $probeInfo.ArgumentList.Add('-x')
+    $probeInfo.ArgumentList.Add($Access)
     $probeInfo.ArgumentList.Add($Path)
     $probeInfo.UseShellExecute = $false
     $probe = [System.Diagnostics.Process]::Start($probeInfo)
@@ -87,6 +93,103 @@ function Test-SambaADExecutable {
     $allowed = $probe.ExitCode -eq 0
     $probe.Dispose()
     return $allowed
+}
+
+# Whether a command starts Python 3.11 or later, asked by running it once, with
+# nothing shown and ten seconds to answer. A command the system lists yet
+# cannot start is passed over, and the runtime leaves its own record of it.
+function Test-SambaADPython {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter()]
+        [string[]]$Arguments = @()
+    )
+
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new($Path)
+    $version = 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'
+    foreach ($argument in $Arguments + @('-E', '-c', $version)) {
+        $startInfo.ArgumentList.Add($argument)
+    }
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo = $startInfo
+    try {
+        $null = $process.Start()
+        $process.StandardInput.Close()
+        $null = $process.StandardOutput.ReadToEndAsync()
+        $null = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(10000)) {
+            $process.Kill($true)
+            return $false
+        }
+        return $process.ExitCode -eq 0
+    } catch {
+        return $false
+    } finally {
+        $process.Dispose()
+    }
+}
+
+# Finds the interpreter for the bundled backend on Windows by what runs, not by
+# name: each python.exe on PATH in turn, then the py launcher asked for Python
+# 3. Windows ships a python.exe that only points at the Microsoft Store and runs
+# nothing, and a Python installed with its default options is reachable through
+# the launcher alone. It returns the path and the arguments that select it, or
+# nothing.
+function Find-SambaADPython {
+    [CmdletBinding()]
+    param()
+
+    $candidates = Get-Command -Name 'python.exe', 'py.exe' -CommandType Application -All `
+        -ErrorAction Ignore
+    foreach ($candidate in $candidates) {
+        $arguments = [string[]]@()
+        if ($candidate.Name -eq 'py.exe') {
+            $arguments = [string[]]@('-3')
+        }
+        if (Test-SambaADPython -Path $candidate.Source -Arguments $arguments) {
+            return @{ Path = $candidate.Source; Arguments = $arguments }
+        }
+    }
+}
+
+# Names what keeps the backend a standalone folder carries from starting, or
+# returns nothing: a launcher or a backend the calling user cannot read, which a
+# copy made by hand under a strict umask leaves, or, on Windows, no Python that
+# runs. The interpreter found there is kept for the session. Nothing here
+# throws: a caught exception would still land in the caller's -ErrorVariable.
+function Get-SambaADBundleProblem {
+    [CmdletBinding()]
+    param()
+
+    $entry = Join-Path $PSScriptRoot 'backend/samba_powershell/cli.py'
+    foreach ($file in $script:BundledBackend, $entry) {
+        if (-not [System.IO.File]::Exists($file) -or -not ($script:ReadableBundle -or
+                (Test-SambaADExecutable -Path $file -Access '-r'))) {
+            return ("The backend of this module, '$file', is missing or cannot be read by " +
+                'this user. A standalone SambaAD folder needs its directories open to, ' +
+                'and its files readable by, every user who loads it.')
+        }
+    }
+    $script:ReadableBundle = $true
+    if (-not $script:FindPython) {
+        return
+    }
+    $python = Find-SambaADPython
+    if (-not $python) {
+        return ('No Python 3.11 or later was found: neither a python.exe on PATH nor the ' +
+            'py launcher starts one. Install Python 3.11 or later.')
+    }
+    $script:BackendCommand = $python.Path
+    $script:BackendArguments = $python.Arguments + @('-B', '-E', $script:BundledBackend)
+    $script:FindPython = $false
 }
 
 # Runs one isolated backend request and returns its JSON response envelope,
@@ -105,6 +208,11 @@ function Invoke-SambaADBackend {
         [hashtable]$Request
     )
 
+    $problem = if ($script:Bundled) { Get-SambaADBundleProblem }
+    if ($problem) {
+        return New-SambaADFailure -ErrorId 'SambaAD.BackendUnavailable' `
+            -Category ResourceUnavailable -Message $problem
+    }
     $command = Get-Command -Name $script:BackendCommand -CommandType Application `
         -ErrorAction Ignore | Select-Object -First 1
     if (-not $command -or ($script:RunnableBackend -ne $command.Source -and

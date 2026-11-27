@@ -24,8 +24,8 @@ dependencies to be Debian stable packages; whether an external repository
 satisfies it is open in
 [hardensamba-modulekit#6](https://github.com/HardenSamba/hardensamba-modulekit/issues/6).
 
-The decision taken here is a hard `Depends: powershell` and a documented
-third-party repository. A `Recommends` would let the package install without
+The decision taken here is a hard `Depends: powershell (>= 7.4)`, the version
+the module's manifest requires, and a documented third-party repository. A `Recommends` would let the package install without
 the only host its module has, and leave a system that looks installed and cannot
 run a single cmdlet. Microsoft publishes PowerShell for Debian in its own
 repository, set up by the package it ships for that purpose. A default Debian
@@ -110,16 +110,16 @@ through GitHub Pages. With PowerShell's repository added as above, add it once
 and install; apt pulls in PowerShell, `python3-ldap` and the SASL plugin:
 
 ```bash
-curl -fsSL https://hardensamba.github.io/samba-powershell/hardensamba-samba-powershell.gpg \
+curl -fsSL https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell/hardensamba-samba-powershell.gpg \
   | sudo install -m 0644 /dev/stdin /usr/share/keyrings/hardensamba-samba-powershell.gpg
-echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-powershell.gpg] https://hardensamba.github.io/samba-powershell $(. /etc/os-release; echo "$VERSION_CODENAME") main" \
+echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-powershell.gpg] https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell $(. /etc/os-release; echo "$VERSION_CODENAME") main" \
   | sudo tee /etc/apt/sources.list.d/samba-powershell.list
 sudo apt update
 sudo apt install samba-powershell
 ```
 
 The suites are `bookworm` and `trixie`. To install a package built by hand
-instead, `sudo apt install ./samba-powershell_0.2.0-1_all.deb` resolves the same
+instead, `sudo apt install ./dist/samba-powershell_*_all.deb` resolves the same
 dependencies.
 
 A new `pwsh` then finds the cmdlets, with `Import-Module SambaAD` or without it:
@@ -179,8 +179,8 @@ into files dpkg owns.
 `Install-SambaAD.ps1`, at the repository root, installs Harden Box for Samba AD
 as one standalone folder: the `SambaAD` module with its backend inside it, under
 `backend/`, the same layout the gallery ships. It is a PowerShell script, so it
-runs wherever PowerShell 7.4 or later does, Linux or Windows, and needs neither
-`sh` nor a package manager:
+runs wherever PowerShell 7.4 or later does and needs neither `sh` nor a package
+manager:
 
 | Scope | Linux | Windows |
 |---|---|---|
@@ -196,29 +196,81 @@ sudo pwsh ./Install-SambaAD.ps1 -Uninstall
 ```
 
 `-Destination` names any parent directory, which is how the folder is staged to
-be deployed by hand: `dist/SambaAD` copied into a module path is a complete
-installation, loaded with `Import-Module SambaAD`. `-Source` installs such a
-staged folder instead of the checkout.
+be deployed by hand: `dist/SambaAD` in a module path is a complete installation,
+loaded with `Import-Module SambaAD`. `-Source` installs such a staged folder
+instead of the checkout, so the script and the folder are all another machine
+needs. A folder copied by hand must be root's and readable by everyone who loads
+it, directories 0755 and files 0644, which a copy under a strict umask does not
+give; a cmdlet run from a folder whose backend the caller cannot read reports
+`SambaAD.BackendUnavailable` and names the file.
 
 The installation reaches no server. It does not look for a domain controller,
 for the ADWS service or for a Kerberos ticket; those matter only when a cmdlet
 runs. A missing Python or python-ldap is a warning: the module installs and
 imports, and a cmdlet then names what is missing, with
-`SambaAD.BackendUnavailable` or `SambaAD.ClientUnavailable`.
+`SambaAD.BackendUnavailable` or `SambaAD.ClientUnavailable`. The installer
+learns it from the module itself: it imports the assembled folder in a fresh
+`pwsh` and asks its backend for a read with no server.
 
-It writes directories 0755 and files 0644 whatever the umask, the directories it
-creates on the way included, so every user can load the module. It assembles the
-module beside its final place and moves it over the previous one. It refuses a
-link, which on Debian is the package's, and a folder that is not a SambaAD
-module. `-Uninstall` removes the folder, and the module directories it leaves
-empty.
+It assembles the module beside its final place, in `.SambaAD.new`, imports it
+there, and only then gives it the module's name by renaming, the previous folder
+leaving through `.SambaAD.old`. An installation that fails, or a module that
+does not import, therefore leaves the previous one as it was, and a removal
+never leaves half a module. For every user it writes directories 0755 and files
+0644 whatever the umask, the directories it creates on the way included, so
+every user can load the module; for one user, the directories leading to the
+module follow the umask. `-Uninstall` removes the folder, what an interrupted
+installation left beside it, and the module directories it leaves empty.
 
-On Linux the module runs its backend with `/usr/bin/python3`. On Windows it uses
-`python.exe` from `PATH`, or the `py` launcher. Installing and importing on
-Windows is supported; reading a directory from Windows needs a Python with
-python-ldap and a Kerberos SASL mechanism there, which has not been tried.
+It refuses, and leaves as it is:
 
-Use one installation per system: the package, `install.sh` or this one.
+- a link where the module goes, which on Debian is the package's;
+- a module without its backend, which is what `install.sh` installs;
+- a module under a version folder, which is what `Install-Module` and
+  `Install-PSResource` install;
+- a folder that is not a SambaAD module;
+- a path holding `*` or `?`, for the destination, the source or the checkout:
+  PowerShell's file system cmdlets can read such a name as a pattern even where
+  it is given as a literal path, and would then act on a sibling directory.
+
+The all-users paths, the two working folders included, are declared in
+`MODULE.yaml`. `-Scope CurrentUser` and `-Destination` write only under a
+directory the caller owns or named, which a manifest of system paths cannot
+list.
+
+On Linux the module runs its backend with `/usr/bin/python3`. On Windows it
+looks, at the first read, for the first `python.exe` on `PATH` that starts
+Python 3.11 or later, then for the `py` launcher. The `python.exe` Windows ships
+to point at the Microsoft Store runs nothing and is passed over; when nothing
+runs, the cmdlet reports `SambaAD.BackendUnavailable`.
+
+### On Windows
+
+- Every all-users command, `-Uninstall` included, needs an elevated `pwsh`.
+- The files are not signed. Under the default execution policy, `RemoteSigned`,
+  a local copy runs; a copy downloaded from the internet has to be unblocked
+  first, once reviewed, with `Get-ChildItem -Recurse | Unblock-File`; and
+  `AllSigned` or `Restricted` refuse both the installer and the module. The
+  installer checks the import under the policy a new session will have, not
+  under one given to that run with `-ExecutionPolicy`.
+- Where the Windows `ActiveDirectory` module is installed, SambaAD's four
+  cmdlets take the same names. They are functions, so once SambaAD is loaded
+  they are the ones a bare `Get-ADUser` runs, and SambaAD is auto-loaded first
+  where it comes earlier on `PSModulePath`. `ActiveDirectory\Get-ADUser` still
+  reaches Microsoft's cmdlet. `-Scope CurrentUser`, or `-Destination` with an
+  explicit `Import-Module`, keeps SambaAD to those who ask for it.
+- CI runs `tests/test_install.ps1` on Windows: installing, importing, the
+  refusals and the removal. Nothing else has been run there. Reading a directory
+  from Windows needs a Python with python-ldap and a Kerberos SASL mechanism,
+  which has not been tried.
+
+Use one installation per system: the package, `install.sh` or this one. Each
+refuses, or leaves and reports, what another put where the module goes. When the
+package was installed over a standalone module, `Install-SambaAD.ps1 -Uninstall`
+then `dpkg-reconfigure samba-powershell` hand over to the packaged module, and
+each says so. A copy installed for one user comes first on that user's
+`PSModulePath` and hides the all-users one; the installer says so when it sees
+both.
 
 ## Publishing a release
 
@@ -238,7 +290,7 @@ repository can neither read a key from a workflow of their own nor publish alone
 | Secret | What | How |
 |---|---|---|
 | `APT_SIGNING_KEY` | the private key that signs the archive; required | `sh tools/make_apt_signing_key.sh`, once the workflow is on the default branch, makes the environment and the key and starts the release |
-| `PSGALLERY_API_KEY` | an API key of a gallery account; without it the gallery is skipped with a notice | `gh secret set PSGALLERY_API_KEY --repo HardenSamba/samba-powershell --env release` |
+| `PSGALLERY_API_KEY` | an API key of a gallery account; without it the gallery is skipped with a notice | `gh secret set PSGALLERY_API_KEY --repo HardenSamba/Harden-Box-For-Samba-AD-Powershell --env release` |
 
 The ecosystem's own archive is `hardensamba-apt`, whose pipeline has no origin
 yet and calls choosing one a decision for its owner. This archive uses the layout
@@ -261,8 +313,11 @@ sudo apt install ./dist/samba-powershell_*_all.deb
 ```
 
 `tools/build_deb.sh` needs no root. It names any missing build dependency before
-it builds, runs `dpkg-buildpackage -us -uc -b`, moves the package from beside
-the checkout into `dist/` and cleans the tree.
+it builds, copies the checkout to a temporary directory, runs
+`dpkg-buildpackage -us -uc -b` there and moves the package into `dist/`. The
+checkout itself is neither built in nor cleaned, so nothing else is left in it
+or beside it, also when the build fails, and the work files a Debian clean
+removes, such as `*.orig`, `*.rej` and editor backups, stay where they are.
 
 The build runs the repository's test suite, `PYTHONPATH=src python3 -m pytest
 tests`, unless `DEB_BUILD_OPTIONS=nocheck` is set. `pybuild-plugin-pyproject` is
@@ -352,7 +407,8 @@ packages and the checkout:
    `apt-get remove` removes the link, and that after `apt-get purge` the system
    holds nothing it did not hold before.
 4. `tests/test_package.sh coexist` installs the package over a manual
-   installation and checks the hand-over described above.
+   installation, then over a standalone module, and checks each hand-over
+   described above.
 5. `tests/test_package.sh manual` does the same as `deb` with `install.sh`, run
    twice to prove it idempotent, checks that `install.sh` refuses to run as
    another user than root, and that `install.sh --uninstall` restores the
@@ -360,12 +416,21 @@ packages and the checkout:
 
 6. `tests/test_package.sh standalone` runs `Install-SambaAD.ps1` for every user
    under umask 077, twice, and makes the same checks as `manual`, as root and as
-   `nobody`, with no backend outside the module; `tests/test_install.ps1` checks
-   the installer into throwaway directories, unprivileged.
+   `nobody`, with no backend outside the module; it checks that `install.sh`
+   refuses to run over the standalone module and that `nobody` cannot remove it.
+   `tests/test_install.ps1` checks the installer into throwaway directories,
+   unprivileged: that a module which does not import never replaces one that
+   does, that `-WhatIf` changes nothing, each refusal listed above, destinations
+   whose names need quoting, the installation for one user, and the search for
+   an interpreter that Windows needs, with stand-ins.
 
 7. `tests/test_gallery.ps1` publishes the module to a throwaway local repository
    and installs it with `Install-PSResource` and with `Install-Module`, in a
    throwaway home, and runs the cmdlets from there.
+
+The `windows` job runs `tests/test_install.ps1` on `windows-latest`, where the
+cases that need a POSIX file system or a redirected home are skipped. It is the
+only job that installs and imports the standalone module on Windows.
 
 `tests/package/test_apt_archive.sh`, in another fresh container with only
 PowerShell's repository added, publishes the package into an archive signed with
@@ -391,6 +456,6 @@ lintian reports no error. One warning remains, the same on Debian 12 with
 The ticket also asks for argument completers for `-Identity`, `-Properties` and
 `-SearchBase`. Parameter names complete, which the acceptance check covers;
 completing values does not yet, and is tracked in
-[#18](https://github.com/HardenSamba/samba-powershell/issues/18). `-SearchBase` does not exist until the search
+[#18](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell/issues/18). `-SearchBase` does not exist until the search
 parameters land, and a `-Properties` completer needs the decided cache over the
 schema rather than a directory query per keystroke.

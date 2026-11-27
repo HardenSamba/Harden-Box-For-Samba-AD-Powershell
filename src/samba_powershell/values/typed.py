@@ -10,7 +10,7 @@ from samba_powershell.values.sid import decode_sid
 from samba_powershell.values.times import (
     GENERALIZED_TIME,
     decode_generalized_time,
-    decode_interval_time,
+    interval_time_text,
 )
 
 # attributeSyntax OIDs from the syntax table of [MS-ADTS]. LDAP carries
@@ -35,8 +35,7 @@ def converted(key: str, value: object, syntax: str) -> object:
     if not isinstance(value, str):
         return value
     if key in INTERVAL_TIMES:
-        decoded = decode_interval_time(numeric(key, value))
-        return decoded.isoformat() if decoded is not None else None
+        return interval_time_text(numeric(key, value))
     if key in GENERALIZED_TIMES or syntax == TIME:
         return time_text(value)
     if syntax == BOOLEAN:

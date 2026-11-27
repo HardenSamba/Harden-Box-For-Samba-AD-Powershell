@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: samba-powershell
 Upstream-Contact: CaracalC <martin.ptit@gmail.com>
-Source: https://github.com/HardenSamba/samba-powershell
+Source: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell
 
 Files: *
 Copyright: 2026 HardenSamba

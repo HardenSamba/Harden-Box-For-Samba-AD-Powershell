@@ -174,15 +174,25 @@ as the server sent it rather than guessed at.
 
 Times cross the JSON boundary as ISO 8601 text, and the response names the
 properties that hold them; the module turns exactly those into local `DateTime`
-values, as Windows shows them. Text that merely looks like a date — an `info` or
+values, as Windows shows `whenCreated`. An interval time keeps all seven of its
+fractional digits, so its `DateTime` is the directory's value to the tick. The
+six interval attributes are where this departs from Windows, which returns the
+raw integer under those names and the date under an extended name such as
+`PasswordLastSet`: here the LDAP name carries the date, so `pwdLastSet -eq 0`
+and `[datetime]::FromFileTime()` do not port, and "never" reads as `$null`. Text
+that merely looks like a date — an `info` or
 `extensionAttribute1` holding `2026-01-01T10:00:00Z` — stays text. That needs
 `ConvertFrom-Json -DateKind`, which PowerShell 7.5 introduced; under 7.4,
 `ConvertFrom-Json` itself turns any such text into a `DateTime`.
 
-`Enabled` is not a directory attribute. It is the `ACCOUNTDISABLE` bit `0x2` of
+The `Enabled` that `Get-ADUser` and `Get-ADComputer` show is not read from a
+directory attribute. It is the `ACCOUNTDISABLE` bit `0x2` of
 `userAccountControl`, read the other way round. Contract 6.1 forbids inventing
 an attribute for it, and a divergent schema stops a Windows controller
-replicating.
+replicating. The schema does define an unrelated attribute named `Enabled`, held
+by a few configuration objects; `Get-ADObject` and `Get-ADGroup`, which derive
+nothing by that name, read that attribute when asked for `Enabled`, and so
+answer `$null` for a user.
 
 An attribute the schema declares multi-valued is a list, even when it holds a
 single value, and an empty list when it was asked for by name and holds none:
@@ -204,6 +214,9 @@ not replace it, which is the behaviour administrators already expect.
 | `Get-ADComputer` | DistinguishedName, DNSHostName, Enabled, Name, ObjectClass, ObjectGUID, SamAccountName, SID | decided |
 | `Get-ADGroup` | DistinguishedName, GroupCategory, GroupScope, Name, ObjectClass, ObjectGUID, SamAccountName, SID | decided |
 | `Get-ADObject` | DistinguishedName, Name, ObjectClass, ObjectGUID | decided |
+
+Windows' `Get-ADComputer` shows a ninth default property, `UserPrincipalName`,
+which this set does not carry yet; `-Properties userPrincipalName` reads it.
 
 Every default property is present on every object, `$null` when the directory
 holds no value for it — a user without a surname still has `Surname`. Every
@@ -240,17 +253,20 @@ silently lacks it. A name that cannot be an attribute at all is refused before
 anything travels: several names in one string (`'mail,memberOf'` rather than
 `mail,memberOf`), or an attribute option such as `member;range=0-99`, which the
 cmdlets do not read. Windows extended property names that are not
-attributes, such as `EmailAddress` or `LastLogonDate`, are refused the same way;
-ask for the attribute behind them. The cmdlet's own property names that are not
-attributes — `SID`, `Surname`, `Enabled`, `GroupCategory`, `GroupScope` — are
-accepted and ask for nothing more, since they are already shown. `-Properties`
+attributes, such as `EmailAddress` or `LastLogonDate`, are refused like any
+other name the schema does not define, once the schema has been read; ask for
+the attribute behind them. The property names a cmdlet derives or renames
+itself — `SID`, `Surname`, `Enabled`, `GroupCategory`, `GroupScope`, each for
+the cmdlets that show it — are accepted and ask for nothing more, since they are
+already shown. `-Properties`
 given `$null` or an empty list is refused when PowerShell binds it, as on
 Windows; leave the parameter out instead.
 
-`-Properties *` reads the whole object and shows every attribute it stores,
-the derivation sources included. Constructed attributes such as `tokenGroups`
-and `canonicalName`, which the server computes on read, do not appear under
-`-Properties *`;
+`-Properties *` reads the whole object and shows every attribute the server
+returns for it, the derivation sources included. Constructed attributes such as
+`tokenGroups` and `canonicalName`, which the server computes on read, do not
+appear under `-Properties *`, and neither does `replPropertyMetaData`, which is
+stored but returned only when named;
 name one beside the wildcard — `-Properties *,canonicalName` — to have it. A
 named attribute the whole-object read did not return, such as
 `msDS-KeyVersionNumber`, which the server computes only when named, is read
@@ -298,7 +314,9 @@ packages to install. What the directory refuses is reported against the identity
 keeps its wording under `SambaAD.ClientFailure`.
 
 A backend that is missing, a dangling link, or one the calling user cannot
-execute reports `SambaAD.BackendUnavailable`, and one that answers outside the
+execute reports `SambaAD.BackendUnavailable`, as does a standalone module whose
+own backend the calling user cannot read, or, on Windows, one that finds no
+Python to run it; and one that answers outside the
 protocol — no JSON, another version, an exit code that disagrees with the
 answer, a result or error missing a field the cmdlets read, a property name that
 is empty or differs from another only in case — reports `SambaAD.ProtocolError`.

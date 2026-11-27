@@ -130,8 +130,17 @@ Assert-LiveError 'unknown property' { Get-ADUser $SamAccountName -Server $Server
 Assert-LiveError 'no server' { Get-ADUser $SamAccountName -Server '' -ErrorAction Stop } 'SambaAD.ServerRequired' 'InvalidArgument'
 Assert-LiveError 'closed port' { Get-ADUser $SamAccountName -Server "${Server}:3899" -ErrorAction Stop } 'SambaAD.TransportError' 'ConnectionError' 'check the port'
 Assert-LiveError 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' -ErrorAction Stop } 'SambaAD.TransportError' 'ConnectionError' 'does not resolve'
+# An address has no ldap/ principal of its own, so a read by address is refused
+# by name, unless Kerberos resolves the address back to the controller's host
+# name, which krb5.conf allows unless it sets rdns = false: then the read
+# succeeds, and it has to return the same object.
 if ($IpAddress) {
-    Assert-LiveError 'an address has no principal' { Get-ADUser $SamAccountName -Server $IpAddress -ErrorAction Stop } 'SambaAD.TransportError' 'AuthenticationError' 'DNS host name'
+    $byAddress = Get-ADUser $SamAccountName -Server $IpAddress -ErrorAction SilentlyContinue
+    if ($byAddress) {
+        Assert-Live 'an address Kerberos resolves' ($byAddress.DistinguishedName -eq $dn)
+    } else {
+        Assert-LiveError 'an address has no principal' { Get-ADUser $SamAccountName -Server $IpAddress -ErrorAction Stop } 'SambaAD.TransportError' 'AuthenticationError' 'DNS host name'
+    }
 }
 $ticket = $env:KRB5CCNAME
 $env:KRB5CCNAME = 'FILE:/nonexistent/no-ticket'

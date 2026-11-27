@@ -47,3 +47,13 @@ def decode_interval_time(value: int) -> datetime | None:
             INVALID_VALUE,
             "InvalidData",
         ) from exc
+
+
+# Renders an interval time as ISO 8601 text with the seven fractional digits a
+# 100-nanosecond count carries, one more than a datetime holds, or None for
+# "never".
+def interval_time_text(value: int) -> str | None:
+    decoded = decode_interval_time(value)
+    if decoded is None:
+        return None
+    return f"{decoded:%Y-%m-%dT%H:%M:%S}.{value % 10_000_000:07d}+00:00"

@@ -15,7 +15,7 @@ Rules-Requires-Root: no
 Package: samba-powershell
 Architecture: all
 Depends: libsasl2-modules-gssapi-mit,
-         powershell,
+         powershell (>= 7.4),
          python3-ldap,
          ${misc:Depends},
          ${python3:Depends}

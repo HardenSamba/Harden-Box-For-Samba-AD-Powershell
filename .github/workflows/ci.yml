@@ -58,6 +58,14 @@ jobs:
         shell: pwsh
         run: ./benchmarks/transport.ps1 -PythonPath (Get-Command python3).Source
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the standalone module with Install-SambaAD.ps1
+        shell: pwsh
+        run: ./tests/test_install.ps1
+
   package:
     runs-on: ubuntu-latest
     steps:

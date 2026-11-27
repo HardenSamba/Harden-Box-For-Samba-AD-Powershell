@@ -3,8 +3,8 @@
 > PowerShell on Linux for Samba Active Directory administration.
 
 The PowerShell module is named **Harden Box for Samba AD** and is imported as
-`SambaAD`: `Import-Module SambaAD`. The repository, the Debian package and the
-manifest keep the name `samba-powershell`.
+`SambaAD`: `Import-Module SambaAD`. The Debian package and the ecosystem
+manifest, `MODULE.yaml`, keep the name `samba-powershell`.
 
 Administering a Samba Active Directory domain from a terminal today means
 `samba-tool`, `ldbsearch` and raw LDAP filters. Every administrator who came
@@ -44,7 +44,7 @@ records how they talk and what that costs; `docs/cmdlets.md` records what each
 cmdlet accepts and returns.
 
 Work is tracked in the
-[issue tracker](https://github.com/HardenSamba/samba-powershell/issues), in this
+[issue tracker](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell/issues), in this
 order: architecture decision, read cmdlets, write cmdlets, installable module
 with tab completion.
 
@@ -55,7 +55,8 @@ take an identity as a distinguished name, a GUID, a SID or an account name;
 `Get-ADObject` takes a distinguished name, a GUID or a SID, as on Windows. Each
 returns a typed object carrying the default properties the Windows module
 returns, every one present even when unset. `-Properties` adds attributes,
-typed by the schema; `-Properties *` returns every stored attribute. Objects
+typed by the schema; `-Properties *` returns every attribute the directory
+gives for the whole object. Objects
 pipe into the next cmdlet by their `DistinguishedName`, and failures are
 `ErrorRecord`s with stable `SambaAD.*` identifiers.
 
@@ -143,9 +144,9 @@ With PowerShell available as [`docs/packaging.md`](docs/packaging.md) describes,
 add the signed archive once, then install:
 
 ```bash
-curl -fsSL https://hardensamba.github.io/samba-powershell/hardensamba-samba-powershell.gpg \
+curl -fsSL https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell/hardensamba-samba-powershell.gpg \
   | sudo install -m 0644 /dev/stdin /usr/share/keyrings/hardensamba-samba-powershell.gpg
-echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-powershell.gpg] https://hardensamba.github.io/samba-powershell $(. /etc/os-release; echo "$VERSION_CODENAME") main" \
+echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-powershell.gpg] https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell $(. /etc/os-release; echo "$VERSION_CODENAME") main" \
   | sudo tee /etc/apt/sources.list.d/samba-powershell.list
 sudo apt update
 sudo apt install samba-powershell
@@ -173,8 +174,8 @@ first; a cmdlet names the first two when they are not. Use the package or the ga
 
 `Install-SambaAD.ps1` installs the module as one standalone folder, `SambaAD`,
 holding the cmdlets and their backend, for every user of the machine. It runs
-under PowerShell 7.4 or later on Linux and on Windows, and contacts no server:
-no domain controller, ADWS service or Kerberos ticket is needed to install.
+under PowerShell 7.4 or later, and contacts no server: no domain controller,
+ADWS service or Kerberos ticket is needed to install.
 
 ```powershell
 sudo pwsh ./Install-SambaAD.ps1               # every user; on Windows, an elevated pwsh
@@ -183,20 +184,27 @@ pwsh ./Install-SambaAD.ps1 -Destination ./dist # stage dist/SambaAD to deploy by
 sudo pwsh ./Install-SambaAD.ps1 -Uninstall
 ```
 
-The staged `dist/SambaAD` folder is the whole module: copied to
-`/usr/local/share/powershell/Modules/` on Debian, it is found by every `pwsh` with
-`Import-Module SambaAD`. The cmdlets need Python 3.11 or later with python-ldap at
-run time; the installer warns when they are missing and installs all the same.
-On Windows the installation and the import are supported; reading a directory
-from Windows needs a Python with python-ldap and Kerberos SASL, which has not
-been tried. [`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the
-details.
+The staged `dist/SambaAD` folder is the whole module: copied by root to
+`/usr/local/share/powershell/Modules/` on Debian and left readable by everyone,
+it is found by every `pwsh` with `Import-Module SambaAD`. On the machine it is
+deployed to, `sudo pwsh ./Install-SambaAD.ps1 -Source ./SambaAD` does exactly
+that, with the script copied beside the folder. The cmdlets need Python 3.11 or
+later with python-ldap at run time; the installer warns when they are missing
+and installs all the same. A module that does not import never replaces one
+that does.
+
+On Windows, CI runs the installer's own tests, which install, import and remove
+the module; that is all that has been run there. The files are not signed, so
+the execution policy must let local scripts run, and a downloaded copy must be
+unblocked first. Reading a directory from Windows needs a Python with
+python-ldap and Kerberos SASL, which has not been tried.
+[`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the details.
 
 ### Building the package
 
 `sh tools/build_deb.sh` builds `dist/samba-powershell_<version>_all.deb` from a
-checkout, without root; `sudo apt install ./dist/samba-powershell_*_all.deb`
-installs it.
+checkout, without root and without leaving anything else in it;
+`sudo apt install ./dist/samba-powershell_*_all.deb` installs it.
 
 ### Without the archive
 
@@ -372,8 +380,8 @@ this module ever stops working on plain Debian, it is broken.
 ## Development
 
 ```bash
-git clone https://github.com/HardenSamba/samba-powershell.git
-cd samba-powershell
+git clone https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell.git
+cd Harden-Box-For-Samba-AD-Powershell
 
 sudo apt install python3 python3-pytest python3-mypy git \
   python3-yaml python3-jsonschema
@@ -408,12 +416,16 @@ PYTHONPATH=/tmp/mk/src python3 -m modulekit.norms tests --require-headers \
 CI runs on `debian:stable`, never on a HardenSamba image. A test that only
 passes with extra software installed is a defect in the test.
 
-`.github/workflows/ci.yml` holds three jobs on `debian:stable`. `test` installs
+`.github/workflows/ci.yml` holds three jobs on `debian:stable` and one on
+Windows. `test` installs
 `python3`, `python3-pytest` and `mypy`, then runs `mypy --strict src`,
 `PYTHONPATH=src python3 -m pytest tests -q` and `benchmarks/transport.py`.
 `powershell` installs PowerShell from Microsoft's repository, validates the
 module manifest, and runs `tests/test_powershell.ps1`,
-`tests/test_composition.ps1` and `benchmarks/transport.ps1`. `package` builds
+`tests/test_composition.ps1`, `tests/test_install.ps1` and
+`benchmarks/transport.ps1`. `windows` runs `tests/test_install.ps1` on
+`windows-latest`, the one place the standalone module is installed and imported
+on Windows. `package` builds
 the `.deb` and runs lintian in one `debian:stable` container, then installs,
 exercises and removes the package and the `install.sh` installation in a fresh
 one, as [`docs/packaging.md`](docs/packaging.md) describes. Every step fails its job

@@ -9,9 +9,13 @@ only where that is the point, as CI does in a fresh container through
 `package/ci_install.sh`, after `package/ci_build.sh` built the package.
 
 `test_install.ps1` runs `Install-SambaAD.ps1` into throwaway directories and
-checks the standalone folder it leaves; it needs PowerShell and Python only,
-runs unprivileged and writes nowhere else. `test_package.sh standalone` checks
-the same installer for every user, as root.
+checks the standalone folder it leaves, what the installer refuses, that a
+module which does not import never replaces one that does, the installation for
+one user under a throwaway home, and the search for an interpreter Windows
+needs, with stand-ins for `python.exe` and the `py` launcher. It needs
+PowerShell and Python only, runs unprivileged, on Linux and on Windows, and
+writes nowhere else. `test_package.sh standalone` checks the same installer for
+every user, as root.
 
 `test_gallery.ps1` publishes the module to a throwaway local repository and
 installs it from there with `Install-PSResource` and with `Install-Module`, in a
@@ -40,6 +44,11 @@ printf '#!/bin/sh\nexec env PYTHONPATH="%s/src" /usr/bin/python3 -m samba_powers
   "$(pwd -P)" > /tmp/samba-ad-backend
 chmod 0700 /tmp/samba-ad-backend
 ```
+
+`-IpAddress` is optional. An address has no service principal, so the script
+expects that read to be refused; where Kerberos resolves the address back to the
+controller's name, which `krb5.conf` allows unless it sets `rdns = false`, the
+read succeeds and the script checks that it returns the same object instead.
 
 It checks identities in every form, value types, constructed and binary
 attributes, the wildcard, groups, computers, the schema, and the failures a domain

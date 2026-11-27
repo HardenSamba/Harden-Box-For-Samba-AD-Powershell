@@ -37,16 +37,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "request":
+        utf8_stream(sys.stderr, "backslashreplace")
         return request(utf8_stream(sys.stdin), utf8_stream(sys.stdout))
     if args.command == "status":
         return status()
     return 1
 
 
-# Pins the protocol channel to UTF-8 so it never depends on the caller locale.
-def utf8_stream(stream: TextIO) -> TextIO:
+# Pins a standard stream to UTF-8 so it never depends on the caller locale: the
+# protocol channel strictly, the diagnostics without failing on any character.
+def utf8_stream(stream: TextIO, errors: str = "strict") -> TextIO:
     if isinstance(stream, io.TextIOWrapper):
-        stream.reconfigure(encoding="utf-8", errors="strict")
+        stream.reconfigure(encoding="utf-8", errors=errors)
     return stream
 
 

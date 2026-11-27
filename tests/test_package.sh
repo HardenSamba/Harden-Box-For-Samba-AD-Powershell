@@ -4,18 +4,22 @@
 # root, on a disposable Debian system that has PowerShell, python3-ldap,
 # libsasl2-modules-gssapi-mit and python3-yaml installed and no samba-powershell:
 #
-#   sh tests/test_package.sh deb ../samba-powershell_0.1.0-1_all.deb
-#   sh tests/test_package.sh coexist ../samba-powershell_0.1.0-1_all.deb
+#   sh tests/test_package.sh deb dist/samba-powershell_<version>_all.deb
+#   sh tests/test_package.sh coexist dist/samba-powershell_<version>_all.deb
 #   sh tests/test_package.sh manual
 #   sh tests/test_package.sh standalone
 #
-# deb installs the package, coexist installs it over a manual installation,
-# manual runs install.sh, standalone runs Install-SambaAD.ps1. Each checks, as root and as the unprivileged user
-# nobody, that the cmdlets complete and resolve in a fresh pwsh with no
-# Import-Module and that the module is listed where it belongs; that every path
-# the installation added, maintainer scripts included, is declared in
-# MODULE.yaml; and that removal adds nothing the system did not have before.
-# Installations run under umask 077, the strictest a hardened system uses.
+# deb installs the package, manual runs install.sh and standalone runs
+# Install-SambaAD.ps1 for every user. Each of the three checks, as root and as
+# the unprivileged user nobody, that the cmdlets complete and resolve in a fresh
+# pwsh with no Import-Module and that the module is listed where it belongs;
+# that every path the installation added, maintainer scripts included, is
+# declared in MODULE.yaml; and that removal adds nothing the system did not have
+# before. coexist installs the package over a manual installation, then over a
+# standalone module, and checks each hand-over: what was there is left and
+# reported, its own removal says how to link the packaged module, and the system
+# ends as it began. Installations run under umask 077, the strictest a hardened
+# system uses.
 
 set -eu
 
@@ -146,6 +150,28 @@ coexist_mode() {
     apt-get purge -y samba-powershell >"$WORK/apt.log" 2>&1
     assert_restored "$WORK/before"
     echo "test_package: the package installs over a manual installation and hands over clean"
+    coexist_standalone "$deb"
+}
+
+# The same hand-over from a standalone module: postinst leaves the folder and
+# names the installer that removes it, and that removal names dpkg-reconfigure.
+coexist_standalone() {
+    installer="$ROOT/Install-SambaAD.ps1"
+    (umask 077 && pwsh -NoProfile -NonInteractive -File "$installer") >/dev/null
+    install_deb "$1"
+    [ -f "$LINK/backend/samba_ad_backend.py" ] && [ ! -L "$LINK" ] \
+        || fail "postinst replaced the standalone module at $LINK"
+    grep -q 'Install-SambaAD.ps1 -Uninstall' "$WORK/apt.log" \
+        || fail "postinst did not say how to remove the standalone module it left"
+    pwsh -NoProfile -NonInteractive -File "$installer" -Uninstall >"$WORK/standalone.log"
+    grep -q 'dpkg-reconfigure' "$WORK/standalone.log" \
+        || fail "Install-SambaAD.ps1 -Uninstall did not say how to link the packaged module"
+    dpkg-reconfigure samba-powershell
+    [ "$(readlink "$LINK")" = "$TARGET" ] || fail "dpkg-reconfigure did not link $LINK"
+    check_module "$LINK"
+    apt-get purge -y samba-powershell >"$WORK/apt.log" 2>&1
+    assert_restored "$WORK/before"
+    echo "test_package: the package installs over a standalone module and hands over clean"
 }
 
 manual_mode() {
@@ -179,14 +205,23 @@ standalone_mode() {
     [ ! -e /usr/local/bin/samba-ad-backend ] && ! command -v samba-ad-backend >/dev/null 2>&1 \
         || fail "a backend outside the module would answer in its place"
     check_module "$LINK"
+    if sh "$ROOT/install.sh" >"$WORK/manual.log" 2>&1; then
+        fail "install.sh ran over the standalone module"
+    fi
+    grep -q 'is a standalone module' "$WORK/manual.log" \
+        || fail "install.sh refused the standalone module otherwise: $(cat "$WORK/manual.log")"
+    [ -f "$LINK/backend/samba_powershell/cli.py" ] && [ ! -e /usr/local/lib/samba-powershell ] \
+        || fail "install.sh touched the standalone module"
     home=$(mktemp -d "$WORK/nobody.XXXXXX")
-    chown nobody "$home"
+    cp "$installer" "$home/"
+    chown -R nobody "$home"
     if runuser -u nobody -- env HOME="$home" pwsh -NoProfile -NonInteractive \
-            -File "$installer" -Uninstall >"$WORK/nobody.log" 2>&1; then
+            -File "$home/Install-SambaAD.ps1" -Uninstall >"$WORK/nobody.log" 2>&1; then
         fail "Install-SambaAD.ps1 -Uninstall ran as an unprivileged user"
     fi
-    grep -q 'was refused' "$WORK/nobody.log" \
+    grep -q 'needs an administrator' "$WORK/nobody.log" \
         || fail "Install-SambaAD.ps1 -Uninstall as nobody failed otherwise: $(cat "$WORK/nobody.log")"
+    check_module "$LINK"
     pwsh -NoProfile -NonInteractive -File "$installer" -Uninstall
     assert_restored "$WORK/before"
     echo "test_package: Install-SambaAD.ps1 installs for every user, works, declares its writes and uninstalls clean"

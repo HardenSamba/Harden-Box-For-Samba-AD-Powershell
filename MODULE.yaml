@@ -34,5 +34,7 @@ writes:
   - /usr/share/doc/samba-powershell/
   - /usr/share/man/man1/samba-ad-backend.1.gz
   - /usr/local/share/powershell/Modules/SambaAD/
+  - /usr/local/share/powershell/Modules/.SambaAD.new/
+  - /usr/local/share/powershell/Modules/.SambaAD.old/
   - /usr/local/bin/samba-ad-backend
   - /usr/local/lib/samba-powershell/

@@ -18,7 +18,7 @@
 
 set -eu
 
-REPOSITORY=HardenSamba/samba-powershell
+REPOSITORY=HardenSamba/Harden-Box-For-Samba-AD-Powershell
 ENVIRONMENT=release
 TAG=${1:-v0.2.0}
 IDENTITY='HardenSamba samba-powershell archive'

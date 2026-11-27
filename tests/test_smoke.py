@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 
 from samba_powershell import __version__, cli
 
@@ -41,3 +41,15 @@ def test_response_serialisation_error_is_structured(
     output = StringIO()
     assert cli.request(source, output) == 1
     assert '"error_id":"SambaAD.BackendFailure"' in output.getvalue()
+
+
+# A request pins the diagnostics to UTF-8 too, so a traceback naming a path
+# with an accent is readable whatever encoding the caller's pipe defaults to.
+def test_request_pins_standard_error_to_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    diagnostics = TextIOWrapper(BytesIO(), encoding="cp1252", errors="strict")
+    monkeypatch.setattr("sys.stderr", diagnostics)
+    monkeypatch.setattr("sys.stdin", StringIO("not-json"))
+    monkeypatch.setattr("sys.stdout", StringIO())
+    assert cli.main(["request"]) == 1
+    assert diagnostics.encoding == "utf-8"
+    assert diagnostics.errors == "backslashreplace"
