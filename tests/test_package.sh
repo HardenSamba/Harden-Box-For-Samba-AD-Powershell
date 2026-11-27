@@ -89,7 +89,8 @@ assert_restored() {
 
 check_relationships() {
     depends=$(dpkg-deb -f "$1" Depends)
-    echo "$depends" | grep -Eq '(^|, )powershell($|,| )' || fail "Depends lacks powershell: $depends"
+    echo "$depends" | grep -Eq '(^|, )powershell \(>= 7\.4\)($|,)' \
+        || fail "Depends lacks powershell (>= 7.4): $depends"
     for package in python3-ldap libsasl2-modules-gssapi-mit; do
         echo "$depends" | grep -q "$package" || fail "Depends lacks $package: $depends"
     done
@@ -212,6 +213,12 @@ standalone_mode() {
         || fail "install.sh refused the standalone module otherwise: $(cat "$WORK/manual.log")"
     [ -f "$LINK/backend/samba_powershell/cli.py" ] && [ ! -e /usr/local/lib/samba-powershell ] \
         || fail "install.sh touched the standalone module"
+    sh "$ROOT/install.sh" --uninstall >"$WORK/manual.log" 2>&1 \
+        || fail "install.sh --uninstall failed beside the standalone module"
+    grep -q 'is a standalone module and was left' "$WORK/manual.log" \
+        || fail "install.sh --uninstall did not say it left the standalone module"
+    [ -f "$LINK/backend/samba_powershell/cli.py" ] \
+        || fail "install.sh --uninstall removed the standalone module"
     home=$(mktemp -d "$WORK/nobody.XXXXXX")
     cp "$installer" "$home/"
     chown -R nobody "$home"

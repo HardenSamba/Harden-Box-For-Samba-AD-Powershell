@@ -259,10 +259,11 @@ runs, the cmdlet reports `SambaAD.BackendUnavailable`.
   where it comes earlier on `PSModulePath`. `ActiveDirectory\Get-ADUser` still
   reaches Microsoft's cmdlet. `-Scope CurrentUser`, or `-Destination` with an
   explicit `Import-Module`, keeps SambaAD to those who ask for it.
-- CI runs `tests/test_install.ps1` on Windows: installing, importing, the
-  refusals and the removal. Nothing else has been run there. Reading a directory
-  from Windows needs a Python with python-ldap and a Kerberos SASL mechanism,
-  which has not been tried.
+- Nothing has been run on Windows yet. A `windows` job of CI is set up to run
+  `tests/test_install.ps1` there: installing, importing, the refusals and the
+  removal. Until it has passed, treat the installation on Windows as untested.
+  Reading a directory from Windows needs a Python with python-ldap and a
+  Kerberos SASL mechanism, which has not been tried.
 
 Use one installation per system: the package, `install.sh` or this one. Each
 refuses, or leaves and reports, what another put where the module goes. When the
@@ -313,11 +314,13 @@ sudo apt install ./dist/samba-powershell_*_all.deb
 ```
 
 `tools/build_deb.sh` needs no root. It names any missing build dependency before
-it builds, copies the checkout to a temporary directory, runs
+it builds, copies the checkout to a temporary directory under `dist/`, on the
+checkout's own file system whatever `/tmp` allows, runs
 `dpkg-buildpackage -us -uc -b` there and moves the package into `dist/`. The
 checkout itself is neither built in nor cleaned, so nothing else is left in it
 or beside it, also when the build fails, and the work files a Debian clean
-removes, such as `*.orig`, `*.rej` and editor backups, stay where they are.
+removes, such as `*.orig`, `*.rej` and editor backups, stay where they are. The
+Debian tools cannot build under a path that holds a space.
 
 The build runs the repository's test suite, `PYTHONPATH=src python3 -m pytest
 tests`, unless `DEB_BUILD_OPTIONS=nocheck` is set. `pybuild-plugin-pyproject` is
@@ -420,7 +423,7 @@ packages and the checkout:
    refuses to run over the standalone module and that `nobody` cannot remove it.
    `tests/test_install.ps1` checks the installer into throwaway directories,
    unprivileged: that a module which does not import never replaces one that
-   does, that `-WhatIf` changes nothing, each refusal listed above, destinations
+   does, that `-WhatIf` changes nothing, the refusals listed above, destinations
    whose names need quoting, the installation for one user, and the search for
    an interpreter that Windows needs, with stand-ins.
 
@@ -430,7 +433,8 @@ packages and the checkout:
 
 The `windows` job runs `tests/test_install.ps1` on `windows-latest`, where the
 cases that need a POSIX file system or a redirected home are skipped. It is the
-only job that installs and imports the standalone module on Windows.
+only job that installs and imports the standalone module on Windows, and it has
+not run yet.
 
 `tests/package/test_apt_archive.sh`, in another fresh container with only
 PowerShell's repository added, publishes the package into an archive signed with

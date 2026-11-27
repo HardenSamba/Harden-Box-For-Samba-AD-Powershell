@@ -5,10 +5,16 @@
 # working module when the new one does not import, refuses what it must not
 # replace or cannot name safely, installs for one user, and removes what it
 # installed. It also checks how the module finds its interpreter. It runs
-# unprivileged, on Windows as on Linux, wherever PowerShell and Python are; the
-# cases that need a POSIX file system or a redirected home are skipped on
-# Windows.
+# unprivileged wherever PowerShell and Python are, and is written for Windows as
+# for Linux; the cases that need a POSIX file system or a redirected home are
+# skipped on Windows.
 $ErrorActionPreference = 'Stop'
+# What child processes print is read back as text, so on Windows the console is
+# set to UTF-8, which they inherit: its default code page cannot carry every
+# character of the folder names used below.
+if ($IsWindows) {
+    [System.Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $installer = Join-Path $repoRoot 'Install-SambaAD.ps1'
 $pwsh = (Get-Process -Id $PID).Path
@@ -221,10 +227,11 @@ try {
     Assert-Refused (Invoke-Installer '-Destination', $gallery) 'version folder' 'A module the gallery tools installed'
     Assert-Refused (Invoke-Installer '-Destination', $module, '-Source', $module) 'is inside -Source' 'A destination inside the source'
     Assert-NoLeftover $module
-    $pattern = Join-Path $work 'wild?'
-    foreach ($arguments in @('-Destination', $pattern), @('-Destination', $pattern, '-Uninstall'),
-            @('-Destination', $third, '-Source', (Join-Path $pattern 'SambaAD'))) {
-        Assert-Refused (Invoke-Installer $arguments) 'read as a pattern' 'A path holding a wildcard character'
+    foreach ($pattern in (Join-Path $work 'wild?'), (Join-Path $work 'wild*')) {
+        foreach ($arguments in @('-Destination', $pattern), @('-Destination', $pattern, '-Uninstall'),
+                @('-Destination', $third, '-Source', (Join-Path $pattern 'SambaAD'))) {
+            Assert-Refused (Invoke-Installer $arguments) 'read as a pattern' 'A path holding a wildcard character'
+        }
     }
     if (-not $IsWindows) {
         $linked = Join-Path $work 'linked'
@@ -239,6 +246,10 @@ try {
     # Destinations whose names need care: the module installs, loads, and the
     # command the installer prints to import it runs as printed.
     foreach ($name in "it's here", "l$([char]0x2019)$([char]0xE9)quipe", 'br[ack]et') {
+        $console = [System.Console]::OutputEncoding
+        if ($console.GetString($console.GetBytes($name)) -ne $name) {
+            continue
+        }
         $awkward = Join-Path $work $name
         $run = Invoke-Installer '-Destination', $awkward
         Assert-Installed $run "Installing into '$name'"

@@ -193,11 +193,12 @@ later with python-ldap at run time; the installer warns when they are missing
 and installs all the same. A module that does not import never replaces one
 that does.
 
-On Windows, CI runs the installer's own tests, which install, import and remove
-the module; that is all that has been run there. The files are not signed, so
-the execution policy must let local scripts run, and a downloaded copy must be
-unblocked first. Reading a directory from Windows needs a Python with
-python-ldap and Kerberos SASL, which has not been tried.
+Nothing has been run on Windows yet. A CI job is set up to run the installer's
+own tests there, which install, import and remove the module; treat Windows as
+untested until that job has passed. The files are not signed, so the execution
+policy must let local scripts run, and a downloaded copy must be unblocked
+first. Reading a directory from Windows needs a Python with python-ldap and
+Kerberos SASL, which has not been tried.
 [`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the details.
 
 ### Building the package
@@ -428,8 +429,8 @@ Windows. `test` installs
 module manifest, and runs `tests/test_powershell.ps1`,
 `tests/test_composition.ps1`, `tests/test_install.ps1` and
 `benchmarks/transport.ps1`. `windows` runs `tests/test_install.ps1` on
-`windows-latest`, the one place the standalone module is installed and imported
-on Windows. `package` builds
+`windows-latest`, the one place the standalone module would be installed and
+imported on Windows; that job has not run yet. `package` builds
 the `.deb` and runs lintian in one `debian:stable` container, then installs,
 exercises and removes the package and the `install.sh` installation in a fresh
 one, as [`docs/packaging.md`](docs/packaging.md) describes. Every step fails its job

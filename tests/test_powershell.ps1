@@ -166,6 +166,10 @@ try {
     if ($user.whenCreated -isnot [datetime]) {
         throw 'A property the backend lists as a time did not arrive as a DateTime.'
     }
+    if ($user.pwdLastSet -isnot [datetime] -or
+            $user.pwdLastSet.ToFileTimeUtc() -ne 134401613402072497) {
+        throw 'An interval time sent with seven fractional digits did not keep its last one.'
+    }
     if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind') -and
             $user.info -isnot [string]) {
         throw 'Text that only looks like a date did not stay text.'

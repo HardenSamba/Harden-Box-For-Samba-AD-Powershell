@@ -132,7 +132,8 @@ the cmdlet's name, as in `SambaAD.ObjectNotFound,Get-ADUser`; `category` maps to
 `ErrorCategory`, and `target` becomes `TargetObject`. Python tracebacks are never part of the public channel.
 
 Both halves pin the channel to UTF-8 rather than inheriting it. The backend
-reconfigures its protocol streams and the PowerShell bridge sets the three
+reconfigures its protocol streams strictly, and its standard error so that no
+character can make a traceback fail, and the PowerShell bridge sets the three
 standard-stream encodings, so a directory value survives a caller locale such
 as `LC_ALL=C`. Without that pin an accented value crosses the boundary
 corrupted, or a valid request degrades into an untyped failure. Request bytes

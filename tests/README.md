@@ -13,8 +13,8 @@ checks the standalone folder it leaves, what the installer refuses, that a
 module which does not import never replaces one that does, the installation for
 one user under a throwaway home, and the search for an interpreter Windows
 needs, with stand-ins for `python.exe` and the `py` launcher. It needs
-PowerShell and Python only, runs unprivileged, on Linux and on Windows, and
-writes nowhere else. `test_package.sh standalone` checks the same installer for
+PowerShell and Python only, runs unprivileged and writes nowhere else. It is
+written for Linux and for Windows; on Windows it has not run yet. `test_package.sh standalone` checks the same installer for
 every user, as root.
 
 `test_gallery.ps1` publishes the module to a throwaway local repository and

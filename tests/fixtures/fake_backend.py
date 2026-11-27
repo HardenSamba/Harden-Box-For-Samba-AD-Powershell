@@ -66,11 +66,12 @@ else:
                 "DistinguishedName": identity,
                 "info": "2026-01-01T10:00:00+00:00",
                 "Name": "Alice",
+                "pwdLastSet": "2026-11-26T10:09:00.2072497+00:00",
                 "SamAccountName": "alice",
                 "Surname": None,
                 "whenCreated": "2024-02-29T12:00:00+00:00",
             },
-            "datetimes": ["whenCreated"],
+            "datetimes": ["pwdLastSet", "whenCreated"],
         },
     }
 json.dump(response, sys.stdout, separators=(",", ":"))

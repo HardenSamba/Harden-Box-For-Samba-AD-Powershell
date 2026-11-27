@@ -81,6 +81,7 @@ Remove-Item Env:SAMBA_AD_SERVER
 $typed = Get-ADUser $SamAccountName -Server $Server -Properties memberOf, whenCreated, logonCount,
     pwdLastSet, tokenGroups, msDS-KeyVersionNumber, canonicalName, isCriticalSystemObject
 Assert-Live 'whenCreated type' ($typed.whenCreated -is [datetime])
+Assert-Live 'pwdLastSet type' ($null -eq $typed.pwdLastSet -or $typed.pwdLastSet -is [datetime])
 Assert-Live 'logonCount type' ($typed.logonCount -is [long] -or $typed.logonCount -is [int])
 Assert-Live 'memberOf shape' ($null -eq $typed.memberOf -or $typed.memberOf -is [array])
 Assert-Live 'tokenGroups decoded' (@($typed.tokenGroups).Count -gt 0 -and
