@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from samba_powershell.identity import classify_identity, identity_filter, is_valid_dn
+from samba_powershell.identity import (
+    EXTENDED_REFERENCE,
+    classify_identity,
+    identity_filter,
+    is_valid_dn,
+)
 
 FORMS = [
     ("CN=Alice,OU=Staff,DC=example,DC=com", "distinguishedName"),
@@ -73,3 +78,14 @@ def test_well_formed_dns_are_accepted(identity: str) -> None:
                                       "CN =Jane,DC=x", "CN=Jane;DC=x"])
 def test_malformed_dns_are_refused(identity: str) -> None:
     assert not is_valid_dn(identity)
+
+
+
+# The shapes are ASCII, as the directory's own names are: a letter that only
+# folds to 'S' or 'I', a digit of another script and a no-break space are not
+# the characters they resemble, so such a string is an account name or nothing.
+def test_lookalike_characters_are_not_the_shapes_they_resemble() -> None:
+    assert classify_identity("\u017f-1-5-32-544") == "sAMAccountName"
+    assert classify_identity("S-1-5-32-\u0665\u0664\u0664") == "sAMAccountName"
+    assert EXTENDED_REFERENCE.fullmatch("<GU\u0131D=f81d4fae-7dec-11d0-a765-00a0c91e6bf6>") is None
+    assert not is_valid_dn("CN=Alice,\u00a0CN=Users,DC=example,DC=com")

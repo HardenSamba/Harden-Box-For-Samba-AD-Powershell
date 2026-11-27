@@ -8,8 +8,9 @@ from samba_powershell.client_loader import ClientFactory
 from samba_powershell.client_protocol import DirectoryClient
 from samba_powershell.errors import BackendError
 from samba_powershell.guards import class_guard
+from samba_powershell.lookup import read_by_reference
 from samba_powershell.object_classes import SPECS, ClassSpec
-from samba_powershell.resolve import wire_reference
+from samba_powershell.resolve import local_reference, wire_reference
 from samba_powershell.schema import describe
 
 DIRECTORY_TIMEOUT = 30.0
@@ -21,13 +22,15 @@ DEFAULT_USER_PROPERTIES = SPECS["user"].fetch
 
 # Retrieves one object of a known class through the directory client boundary.
 # Everything the client raises is translated at this one place, against the
-# server and the identity the caller gave.
+# server and the identity the caller gave. An identity that needs no directory
+# to be refused is refused before the session is opened.
 def get_object(request: dict[str, object], client_factory: ClientFactory,
                spec: ClassSpec) -> dict[str, object]:
     parameters.validate_parameters(request)
     identity = parameters.required_string(request, "identity")
     server, port, endpoint = parameters.requested_endpoint(request)
     extras = properties.requested_extras(request)
+    local_reference(identity, spec)
     try:
         return read(client_factory(server, port, DIRECTORY_TIMEOUT), identity, spec, extras)
     except BackendError:
@@ -42,10 +45,10 @@ def get_object(request: dict[str, object], client_factory: ClientFactory,
 def read(directory: DirectoryClient, identity: str, spec: ClassSpec,
          extras: list[str]) -> dict[str, object]:
     extras = [name for name in extras if name.lower() not in render.own_names(spec)]
-    reference = wire_reference(identity, spec, directory)
     fetch = properties.fetch_list(spec.fetch, extras)
-    attributes = completed(directory, reference, dict(directory.get_by_dn(reference, fetch)),
-                           extras)
+    reference, held = read_by_reference(
+        directory, wire_reference(identity, spec, directory), fetch, identity)
+    attributes = completed(directory, reference, dict(held), extras)
     class_guard(spec, attributes, identity)
     schema = describe(directory, properties.typed_names(attributes, extras))
     properties.check_known(extras, schema)

@@ -7,12 +7,15 @@ import uuid
 
 from samba_powershell.ldap_escape import escape_value
 
+# The directory's own names are ASCII, so every shape below is matched as ASCII:
+# a letter that only folds to 'S', or a digit of another script, is not one.
+SHAPE = re.IGNORECASE | re.ASCII
 GUID_HEX = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-SID_TEXT = re.compile(r"S-1-\d+(?:-\d+)+", re.IGNORECASE)
-GUID_TEXT = re.compile(rf"{GUID_HEX}|\{{{GUID_HEX}\}}", re.IGNORECASE)
+SID_TEXT = re.compile(r"S-1-\d+(?:-\d+)+", SHAPE)
+GUID_TEXT = re.compile(rf"{GUID_HEX}|\{{{GUID_HEX}\}}", SHAPE)
 ATTRIBUTE_TYPE = r"(?:[A-Za-z][A-Za-z0-9-]*|[0-9]+(?:\.[0-9]+)*)"
-DISTINGUISHED_NAME = re.compile(rf"{ATTRIBUTE_TYPE}\s*=")
-EXTENDED_REFERENCE = re.compile(r"<(?:GUID|SID)=[^<>]+>(?:;.*)?", re.IGNORECASE)
+DISTINGUISHED_NAME = re.compile(rf"{ATTRIBUTE_TYPE}\s*=", re.ASCII)
+EXTENDED_REFERENCE = re.compile(r"<(?:GUID|SID)=[^<>]+>(?:;.*)?", SHAPE)
 
 # A shape check, not the RFC 4514 grammar, kept to what ldb parses: a named type,
 # '=' right after it, a non-empty value, quoted or with specials escaped, and ','
@@ -20,8 +23,11 @@ EXTENDED_REFERENCE = re.compile(r"<(?:GUID|SID)=[^<>]+>(?:;.*)?", re.IGNORECASE)
 QUOTED_VALUE = r'"(?:[^"\\]|\\.)+"\s*'
 PLAIN_VALUE = r'(?:[^,+\\\s"<>;=]|\\.)(?:[^,+\\"<>;=]|\\.)*'
 RDN = rf"\s*[A-Za-z][A-Za-z0-9-]*=\s*(?:{QUOTED_VALUE}|{PLAIN_VALUE})"
-VALID_DN = re.compile(rf"{RDN}(?:,{RDN})*")
+VALID_DN = re.compile(rf"{RDN}(?:,{RDN})*", re.ASCII)
 CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# A NUL written in a distinguished name as the pair \00: a backslash that is not
+# itself escaped, followed by two zeros.
+ESCAPED_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\00")
 
 
 # Names the attribute an -Identity value should be matched against. The

@@ -127,8 +127,9 @@ non-zero:
 ```
 
 PowerShell converts that envelope into an `ErrorRecord`. The `error_id` becomes
-the `FullyQualifiedErrorId`, `category` maps to `ErrorCategory`, and `target`
-becomes `TargetObject`. Python tracebacks are never part of the public channel.
+the first part of the `FullyQualifiedErrorId`, which PowerShell completes with
+the cmdlet's name, as in `SambaAD.ObjectNotFound,Get-ADUser`; `category` maps to
+`ErrorCategory`, and `target` becomes `TargetObject`. Python tracebacks are never part of the public channel.
 
 Both halves pin the channel to UTF-8 rather than inheriting it. The backend
 reconfigures its protocol streams and the PowerShell bridge sets the three

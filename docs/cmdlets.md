@@ -73,11 +73,24 @@ whitespace around it is dropped.
 | Account name | anything else | a `sAMAccountName` search |
 
 The extended forms are LDAP's own: the directory resolves `<SID=...>` and
-`<GUID=...>` to the object itself, so a SID or a GUID costs no search. A
-distinguished name that does not parse — an empty component, an empty value, a
+`<GUID=...>` to the object itself, so a SID or a GUID costs no search. One case
+costs one. A forest can hold a well-known SID on two objects, a foreign security
+principal of the domain and a principal of the configuration, as it does for
+`S-1-5-11`, and Samba then answers `<SID=...>` as naming no object. The cmdlet
+then searches the domain's default naming context for that `objectSid` and reads
+the one object found, the domain's own; two there are refused with
+`SambaAD.IdentityNotUnique`, and a SID nothing holds is not found after the same
+search.
+
+The shapes are matched as ASCII, as the directory's own names are: a letter of
+another script that only resembles `S`, or a digit of another script, makes the
+value an account name, not a SID.
+
+A distinguished name that does not parse — an empty component, an empty value, a
 trailing lone backslash — is refused with `SambaAD.InvalidIdentity` before
-anything travels, rather than answered with a not-found from a server that never
-parsed it. The check is a shape check, not the RFC 4514 grammar, kept to what
+anything travels, no session being opened for it, rather than answered with a
+not-found from a server that never parsed it. The refusal therefore does not
+depend on a ticket or on the controller answering. The check is a shape check, not the RFC 4514 grammar, kept to what
 ldb parses: escaped characters, hex pairs, quoted values such as
 `CN="Doe, Jane"`, and spaces after `=` or around `,`. The forms ldb itself
 refuses — a space before `=`, `+` multi-valued RDNs, numeric attribute types,
@@ -88,7 +101,9 @@ tolerates, is refused, since the space is dropped with the rest of the paste.
 Only spaces, tabs and line breaks around an identity are dropped. An identity
 holding any other control character, C0 or C1, anywhere, is refused the same
 way: the directory compares a value only up to a NUL, so `Administrator`
-followed by a NUL and anything would otherwise resolve to `Administrator`.
+followed by a NUL and anything would otherwise resolve to `Administrator`. So is
+a distinguished name holding a NUL written as the pair `\00`, which the
+directory reads the same way.
 
 An account name is resolved the way Windows resolves it: a subtree search of
 the domain's default naming context for that `sAMAccountName`, scoped to the
@@ -99,11 +114,13 @@ Windows; it refuses one with `SambaAD.IdentityNotResolvable`, pointing at the
 cmdlet that does.
 
 When an identity matches nothing, or matches an object of another class, the
-cmdlet writes a non-terminating `ErrorRecord` whose `FullyQualifiedErrorId` is
-`SambaAD.ObjectNotFound`, whose `TargetObject` is the identity as the caller
+cmdlet writes a non-terminating `ErrorRecord` whose `FullyQualifiedErrorId`
+begins with `SambaAD.ObjectNotFound`, whose `TargetObject` is the identity as the caller
 gave it, less surrounding whitespace, and whose message is
 `Cannot find an object with identity '<identity>'.`, whatever form the identity
-took. When an account name matches more than one object, the cmdlet fails with
+took. PowerShell completes the identifier of every record with the cmdlet's
+name, as in `SambaAD.ObjectNotFound,Get-ADUser`, so a script tests it with
+`-like 'SambaAD.ObjectNotFound,*'`. When an account name matches more than one object, the cmdlet fails with
 `SambaAD.IdentityNotUnique` rather than choosing one, because silently picking a
 match would make the result depend on directory ordering.
 

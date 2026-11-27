@@ -9,10 +9,11 @@ import pytest
 from samba_powershell.dispatcher import dispatch
 from samba_powershell.errors import BackendError
 from tests.backend_calls import answered, refused, request_for
-from tests.fake_client import DOMAIN, FakeClient
+from tests.fake_client import DOMAIN, FOREIGN, FakeClient
 
 ALICE_DN = "CN=Alice,CN=Users,DC=example,DC=com"
 PC01_DN = "CN=PC01,CN=Computers,DC=example,DC=com"
+SHARED = "S-1-5-21-1-2-3-9999"
 
 
 # An account name is found by a sAMAccountName search of the domain, scoped to
@@ -34,6 +35,39 @@ def test_a_sid_travels_as_an_extended_reference() -> None:
     assert properties["SamAccountName"] == "alice"
     assert client.references == ["<SID=S-1-5-21-1-2-3-1105>"]
     assert client.searches == []
+
+
+# A SID two objects of the forest hold, which the directory resolves to
+# neither, is read from the domain's own object, found by a search of the domain.
+@pytest.mark.parametrize("identity", [SHARED, f"<SID={SHARED}>", f"<sid={SHARED.lower()}>"])
+def test_a_sid_held_twice_is_read_from_the_domain(identity: str) -> None:
+    properties, client = answered(request_for("get_ad_object", identity, ["objectSid"]))
+    assert properties["DistinguishedName"] == FOREIGN["distinguishedName"]
+    assert properties["objectSid"] == SHARED
+    assert (DOMAIN, "Subtree", f"(objectSid={SHARED})") in client.searches
+    assert client.references[-1] == FOREIGN["distinguishedName"]
+
+
+# A SID nothing holds is still not found once that search has found nothing,
+# against the identity the caller gave.
+def test_a_sid_nothing_holds_is_not_found() -> None:
+    error = refused(request_for("get_ad_object", "S-1-5-21-1-2-3-4242"))
+    assert (error.error_id, error.target) == ("SambaAD.ObjectNotFound", "S-1-5-21-1-2-3-4242")
+
+
+# A SID the domain holds twice is refused rather than picked from.
+def test_a_sid_the_domain_holds_twice_is_refused() -> None:
+
+    # Answers the SID search with two objects of the domain.
+    class TwoHolders(FakeClient):
+        # Returns two matches whatever is asked.
+        def search(self, base: str, scope: str, ldap_filter: str,
+                   properties: Sequence[str], limit: int) -> list[Mapping[str, object]]:
+            return [{"distinguishedName": ALICE_DN}, {"distinguishedName": PC01_DN}]
+
+    with pytest.raises(BackendError) as raised:
+        dispatch(request_for("get_ad_object", SHARED), TwoHolders)
+    assert (raised.value.error_id, raised.value.target) == ("SambaAD.IdentityNotUnique", SHARED)
 
 
 # A GUID travels the same way, in braces or not, as PowerShell prints it either way.
@@ -92,6 +126,35 @@ def test_the_wrong_class_reads_like_a_missing_object() -> None:
 def test_a_control_character_is_refused(identity: str) -> None:
     error = refused(request_for("get_ad_user", identity))
     assert (error.error_id, error.category) == ("SambaAD.InvalidIdentity", "InvalidArgument")
+
+
+# A NUL written as the pair \00 in a distinguished name is refused like the raw
+# character: the directory would resolve the name before it. An escaped
+# backslash followed by two zeros is not one.
+def test_an_escaped_nul_in_a_dn_is_refused() -> None:
+    error = refused(request_for("get_ad_user", "CN=Alice\\00x,CN=Users,DC=example,DC=com"))
+    assert (error.error_id, error.category) == ("SambaAD.InvalidIdentity", "InvalidArgument")
+    literal = refused(request_for("get_ad_user", "CN=Alice\\\\00,CN=Users,DC=example,DC=com"))
+    assert literal.error_id == "SambaAD.ObjectNotFound"
+
+
+# What needs no directory to be refused is refused before a session is opened:
+# a controller that cannot be reached does not hide a malformed identity.
+@pytest.mark.parametrize(("operation", "identity", "error_id"), [
+    ("get_ad_user", "CN=,DC=example,DC=com", "SambaAD.InvalidIdentity"),
+    ("get_ad_user", "alice\x00xyz", "SambaAD.InvalidIdentity"),
+    ("get_ad_object", "alice", "SambaAD.IdentityNotResolvable"),
+])
+def test_a_malformed_identity_opens_no_session(operation: str, identity: str,
+                                               error_id: str) -> None:
+
+    # Stands for a controller nothing can reach.
+    def unreachable(server: str, port: int, timeout: float) -> FakeClient:
+        raise OSError("connection refused")
+
+    with pytest.raises(BackendError) as raised:
+        dispatch(request_for(operation, identity), unreachable)
+    assert raised.value.error_id == error_id
 
 
 # A search answer without a distinguished name is a protocol failure, not an

@@ -11,6 +11,10 @@ samba-powershell (0.2.0-1) unstable; urgency=medium
     builds this package into dist/.
   * Depend on powershell 7.4 or later, the version the module requires.
   * Keep the full precision of pwdLastSet and the other interval times.
+  * Read by SID an object whose SID a second object of the forest holds, as
+    the well-known foreign security principals of every domain do.
+  * Refuse a malformed identity before a session is opened, a NUL written as
+    \00 in a distinguished name, and letters that only resemble a SID's.
   * Name Install-SambaAD.ps1 -Uninstall when postinst leaves a standalone
     module in place.
 

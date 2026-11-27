@@ -60,6 +60,12 @@ def translate_client_error(error: Exception, server: str, identity: str) -> Back
                         "NotSpecified", identity)
 
 
+# Whether a client failure says the object is not there: the directory's
+# noSuchObject, a referral elsewhere, or the adapter's answer with no entry.
+def is_missing(error: Exception) -> bool:
+    return isinstance(error, LookupError) or ldap_failure(error)[0] in MISSING
+
+
 # The result code and the wording of a python-ldap failure, which arrive as a
 # dictionary in its first argument; any other exception has only its text. A
 # timeout waiting for an answer is the exception: ldap.TIMEOUT says nothing at all.

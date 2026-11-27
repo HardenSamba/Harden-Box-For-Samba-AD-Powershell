@@ -97,7 +97,22 @@ TWIN_A = {"distinguishedName": "CN=Twin A,CN=Users,DC=example,DC=com", "name": "
 TWIN_B = {**TWIN_A, "distinguishedName": "CN=Twin B,CN=Users,DC=example,DC=com",
           "name": "Twin B"}
 
-RECORDS = (ALICE, BOB, SALES, PC01, TWIN_A, TWIN_B)
+# One SID on two objects of the forest, as a well-known SID is on a foreign
+# security principal of the domain and on a principal of the configuration. The
+# directory then resolves <SID=...> to neither.
+SHARED_SID = sid_bytes(9999)
+FOREIGN = {"distinguishedName": "CN=S-1-5-21-1-2-3-9999,CN=ForeignSecurityPrincipals,"
+                                "DC=example,DC=com",
+           "name": "S-1-5-21-1-2-3-9999", "objectClass": ("top", "foreignSecurityPrincipal"),
+           "objectGUID": uuid.UUID("33333333-4444-5555-6666-777777777777").bytes_le,
+           "objectSid": SHARED_SID}
+WELL_KNOWN = {"distinguishedName": "CN=Shared,CN=WellKnown Security Principals,"
+                                   "CN=Configuration,DC=example,DC=com",
+              "name": "Shared", "objectClass": ("top", "foreignSecurityPrincipal"),
+              "objectGUID": uuid.UUID("44444444-5555-6666-7777-888888888888").bytes_le,
+              "objectSid": SHARED_SID}
+
+RECORDS = (ALICE, BOB, SALES, PC01, TWIN_A, TWIN_B, FOREIGN, WELL_KNOWN)
 
 # The schema entries the tests touch: syntax OID, single-valued, systemFlags.
 SCHEMA = {
@@ -127,13 +142,12 @@ class FakeNotFound(RuntimeError):
 
 
 # The record an identity names: by distinguished name, or by the extended
-# <SID=...> and <GUID=...> forms the directory resolves on its own.
+# <SID=...> and <GUID=...> forms the directory resolves on its own, unless two
+# records answer to it, which the directory treats as naming none.
 def record_for(identity: str) -> dict[str, object] | None:
     lowered = identity.lower()
-    for record in RECORDS:
-        if references(record, lowered):
-            return record
-    return None
+    found = [record for record in RECORDS if references(record, lowered)]
+    return found[0] if len(found) == 1 else None
 
 
 # Whether one record answers to a lower-cased identity in any accepted form.
@@ -170,10 +184,19 @@ def account_matches(ldap_filter: str) -> list[Mapping[str, object]]:
     found: list[Mapping[str, object]] = []
     for record in RECORDS:
         chain = {str(name) for name in tuple(record["objectClass"])}
-        named = str(record["sAMAccountName"]).lower() in names
+        named = str(record.get("sAMAccountName", "")).lower() in names
         if named and required <= chain and not refused & chain:
             found.append({"distinguishedName": record["distinguishedName"]})
     return found
+
+
+# The records of the domain an objectSid filter matches: the configuration is
+# another naming context, which a search of the domain does not reach.
+def sid_matches(ldap_filter: str) -> list[Mapping[str, object]]:
+    wanted = set(re.findall(r"objectSid=([^)]+)", ldap_filter))
+    return [{"distinguishedName": record["distinguishedName"]} for record in RECORDS
+            if isinstance(sid := record.get("objectSid"), bytes) and sid_text(sid) in wanted
+            and "CN=Configuration," not in str(record["distinguishedName"])]
 
 
 # Supplies deterministic directory values without network access, and records
@@ -207,10 +230,12 @@ class FakeClient:
     def naming_context(self, kind: str) -> str:
         return SCHEMA_NC if kind == "schemaNamingContext" else DOMAIN
 
-    # Answers schema lookups and account-name lookups, at most limit of each.
+    # Answers schema, SID and account-name lookups, at most limit of each.
     def search(self, base: str, scope: str, ldap_filter: str,
                properties: Sequence[str], limit: int) -> list[Mapping[str, object]]:
         self.searches.append((base, scope, ldap_filter))
         if base == SCHEMA_NC:
             return schema_entries(ldap_filter)[:limit]
+        if "objectSid=" in ldap_filter:
+            return sid_matches(ldap_filter)[:limit]
         return account_matches(ldap_filter)[:limit]
