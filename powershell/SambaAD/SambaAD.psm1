@@ -28,7 +28,9 @@ $script:BackendCommand = if ($env:SAMBA_POWERSHELL_BACKEND) {
 
 # The backend path last found executable, and whether the backend a standalone
 # folder carries was found readable, so the test probes, each a process of its
-# own, run once per session rather than once per object.
+# own, run once per session rather than once per object. A backend that cannot
+# be run, or answers outside the protocol, forgets both, so the next read asks
+# again and names the cause.
 $script:RunnableBackend = $null
 $script:ReadableBundle = $false
 
@@ -95,22 +97,15 @@ function Test-SambaADExecutable {
     return $allowed
 }
 
-# Whether a command starts Python 3.11 or later, asked by running it once, with
-# nothing shown and ten seconds to answer. A command the system lists yet
-# cannot start is passed over, and the runtime leaves its own record of it.
-function Test-SambaADPython {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string]$Path,
-
-        [Parameter()]
-        [string[]]$Arguments = @()
-    )
+# What Test-SambaADPython runs, in a runspace of its own: a command the system
+# lists yet cannot start throws, and an exception caught in the caller's
+# runspace would still land in the caller's -ErrorVariable.
+$script:PythonProbe = {
+    param([string]$Path, [string[]]$Arguments)
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new($Path)
     $version = 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'
-    foreach ($argument in $Arguments + @('-E', '-c', $version)) {
+    foreach ($argument in @($Arguments) + @('-E', '-c', $version)) {
         $startInfo.ArgumentList.Add($argument)
     }
     $startInfo.UseShellExecute = $false
@@ -135,6 +130,26 @@ function Test-SambaADPython {
     } finally {
         $process.Dispose()
     }
+}
+
+# Whether a command starts Python 3.11 or later, asked by running it once, with
+# nothing shown and ten seconds to answer. A command that cannot be started is
+# simply not one, and leaves no record of its own.
+function Test-SambaADPython {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter()]
+        [string[]]$Arguments = @()
+    )
+
+    $probe = [powershell]::Create()
+    $null = $probe.AddScript($script:PythonProbe.ToString()).AddArgument($Path).AddArgument($Arguments)
+    $answer = $probe.Invoke() | Select-Object -Last 1
+    $probe.Dispose()
+    return [bool]$answer
 }
 
 # Finds the interpreter for the bundled backend on Windows by what runs, not by
@@ -261,6 +276,8 @@ function Invoke-SambaADBackend {
         while ($reason.InnerException) {
             $reason = $reason.InnerException
         }
+        $script:RunnableBackend = $null
+        $script:ReadableBundle = $false
         return New-SambaADFailure -ErrorId 'SambaAD.BackendUnavailable' `
             -Category ResourceUnavailable `
             -Message "Unable to run '$script:BackendCommand': $($reason.Message)"
@@ -273,6 +290,8 @@ function Invoke-SambaADBackend {
     }
     $problem = Test-SambaADEnvelope -Output $output -ExitCode $exitCode
     if ($problem) {
+        $script:RunnableBackend = $null
+        $script:ReadableBundle = $false
         return New-SambaADFailure -ErrorId 'SambaAD.ProtocolError' -Category ProtocolError `
             -Message ("The backend answered outside the protocol ($problem); run the " +
                 'cmdlet with -Debug to see its standard error.')

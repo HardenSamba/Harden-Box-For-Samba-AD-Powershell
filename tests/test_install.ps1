@@ -25,23 +25,36 @@ $work = Join-Path $base ('sambaad-install-' + [guid]::NewGuid().ToString('N'))
 $first = Join-Path $work 'first'
 $second = Join-Path $work 'second'
 
+# Sets one environment variable of this process, or removes it for $null.
+function Set-Variable-Environment {
+    param([string]$Name, [object]$Value)
+
+    Remove-Item -LiteralPath "Env:$Name" -ErrorAction Ignore
+    if ($null -ne $Value) {
+        Set-Item -LiteralPath "Env:$Name" -Value $Value
+    }
+}
+
 # Runs a fresh pwsh with the arguments given and returns its exit code and
 # output, under environment variables set for that one run; a $null value
-# removes the variable.
+# removes the variable. The output is plain text: colour codes are dropped and
+# the lines an error view wraps are joined, so a message can be matched whatever
+# the width it was rendered at.
 function Invoke-Pwsh {
     param([string[]]$Arguments, [hashtable]$Environment = @{})
 
     $saved = @{}
     foreach ($name in $Environment.Keys) {
         $saved[$name] = [System.Environment]::GetEnvironmentVariable($name)
-        [System.Environment]::SetEnvironmentVariable($name, $Environment[$name])
+        Set-Variable-Environment -Name $name -Value $Environment[$name]
     }
     try {
         $output = & $pwsh -NoProfile -NonInteractive @Arguments 2>&1
-        return @{ ExitCode = $LASTEXITCODE; Output = ($output -join "`n") }
+        $text = ($output -join "`n") -replace '\x1b\[[0-9;]*m', '' -replace '\s*\n\s*\|\s*', ' '
+        return @{ ExitCode = $LASTEXITCODE; Output = $text }
     } finally {
         foreach ($name in $saved.Keys) {
-            [System.Environment]::SetEnvironmentVariable($name, $saved[$name])
+            Set-Variable-Environment -Name $name -Value $saved[$name]
         }
     }
 }
@@ -140,6 +153,7 @@ $refusal = @()
 Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal
 & $module { "$script:BackendCommand $($script:BackendArguments[0])" }
 "$($refusal[0].FullyQualifiedErrorId) $($refusal[0])"
+"records: $($refusal.Count)"
 '@
 
 try {
@@ -177,6 +191,32 @@ try {
     $staged = Join-Path $second 'SambaAD'
     Assert-Works $staged 'The module installed from a staged folder'
 
+    # Where PowerShell searches the destination, the module is imported by
+    # name; a second copy on PSModulePath is named, and the destination listed
+    # twice is not a second copy.
+    $both = "$first$([System.IO.Path]::PathSeparator)$second"
+    $listed = Invoke-Installer '-Destination', $first -Environment @{ PSModulePath = $both }
+    Assert-Installed $listed 'An installation where PSModulePath lists the destination'
+    if ($listed.Output -notmatch 'Open a new pwsh and run: Import-Module SambaAD' -or
+            $listed.Output -notmatch "also at .*$([regex]::Escape("'$staged'"))") {
+        throw "The installer did not say how to import, or missed the second copy: $($listed.Output)"
+    }
+    $twice = "$first$([System.IO.Path]::PathSeparator)$first$([System.IO.Path]::DirectorySeparatorChar)"
+    $alone = Invoke-Installer '-Destination', $first -Environment @{ PSModulePath = $twice }
+    $named = if ($alone.Output -match 'also at (.*?)\. A new session') { $Matches[1] } else { '' }
+    if ($alone.ExitCode -ne 0 -or $named -eq "''" -or $named.Contains("'$module'")) {
+        throw "The installer named its own destination as a second copy: $($alone.Output)"
+    }
+
+    # The installer leaves the caller's environment as it found it.
+    $names = 'SAMBA_POWERSHELL_BACKEND', 'PSExecutionPolicyPreference', 'SAMBAAD_ASSEMBLED_MANIFEST'
+    $kept = Invoke-Script ("`$null = & '$installer' -Destination '$first'; " +
+        "('$($names -join "','")' | ForEach-Object { Test-Path -LiteralPath `"Env:`$_`" }) -join ' '") `
+        -Environment @{ SAMBA_POWERSHELL_BACKEND = $null; PSExecutionPolicyPreference = $null }
+    if ($kept.ExitCode -ne 0 -or $kept.Output.Trim() -notmatch 'False False False$') {
+        throw "The installer left environment variables behind: $($kept.Output)"
+    }
+
     # A module that does not import never takes the place of one that does.
     $broken = Join-Path $work 'broken'
     Copy-Item -LiteralPath $staged -Destination $broken -Recurse
@@ -188,6 +228,14 @@ try {
     }
     Assert-NoLeftover $second
     Assert-Works $staged 'The module kept after a failed installation'
+
+    # A run stopped between the two renames leaves the previous module set
+    # aside and nothing under its name. The next run puts it back before
+    # anything else, so a failure of that run still leaves it.
+    Rename-Item -LiteralPath $staged -NewName '.SambaAD.old'
+    Assert-Refused (Invoke-Installer '-Destination', $second, '-Source', $broken) 'does not import' 'A module that does not import, after an interrupted run'
+    Assert-NoLeftover $second
+    Assert-Works $staged 'The module an interrupted run had set aside'
 
     # -WhatIf changes nothing, in either direction.
     $whatIf = Join-Path $work 'whatif/deep'
@@ -290,9 +338,40 @@ try {
     Remove-Item -LiteralPath (Join-Path $hollow 'backend/samba_ad_backend.py')
     $unread = Invoke-Script ("Import-Module '$hollow/SambaAD.psd1'; " +
         "Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal; " +
-        '"$($refusal[0].FullyQualifiedErrorId) $($refusal[0])"')
-    if ($unread.Output -notmatch '^SambaAD\.BackendUnavailable.*is missing or cannot be read') {
+        '"$($refusal.Count) $($refusal[0].FullyQualifiedErrorId) $($refusal[0])"')
+    if ($unread.Output -notmatch '^1 SambaAD\.BackendUnavailable.*is missing or cannot be read') {
         throw "A folder without its launcher answered: $($unread.Output)"
+    }
+
+    # Modes a module can be left with never stand in the way: a module made
+    # read-only is replaced and removed like any other, with nothing left, and
+    # a backend the caller cannot read is named.
+    if (-not $IsWindows) {
+        $locked = Join-Path $work 'locked'
+        Assert-Installed (Invoke-Installer '-Destination', $locked) 'The installation to be made read-only'
+        & chmod -R a-w (Join-Path $locked 'SambaAD')
+        $again = Invoke-Installer '-Destination', $locked
+        Assert-Installed $again 'The installation over a read-only module'
+        if ($again.Output -match 'could not be removed') {
+            throw "A read-only module was not removed: $($again.Output)"
+        }
+        Assert-NoLeftover $locked
+        & chmod -R a-w (Join-Path $locked 'SambaAD')
+        Assert-Installed (Invoke-Installer '-Destination', $locked, '-Uninstall') 'The removal of a read-only module'
+        if (Get-ChildItem -LiteralPath $locked -Force) {
+            throw 'The removal of a read-only module left something behind.'
+        }
+        if (-not [System.Environment]::IsPrivilegedProcess) {
+            & chmod 000 (Join-Path $hollow 'backend/samba_powershell/cli.py')
+            Copy-Item -LiteralPath (Join-Path $module 'backend/samba_ad_backend.py') -Destination (Join-Path $hollow 'backend')
+            $closed = Invoke-Script ("Import-Module '$hollow/SambaAD.psd1'; " +
+                "Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal; " +
+                '"$($refusal.Count) $($refusal[0].FullyQualifiedErrorId) $($refusal[0])"')
+            & chmod 644 (Join-Path $hollow 'backend/samba_powershell/cli.py')
+            if ($closed.Output -notmatch '^1 SambaAD\.BackendUnavailable.*cli\.py.*is missing or cannot be read') {
+                throw "A backend the caller cannot read answered: $($closed.Output)"
+            }
+        }
     }
 
     # The interpreter search Windows needs, exercised here with stand-ins: a
@@ -307,18 +386,28 @@ try {
         foreach ($file in (Join-Path $store 'python.exe'), (Join-Path $launcher 'py.exe')) {
             [System.IO.File]::SetUnixFileMode($file, [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
         }
+        $dead = Join-Path $work 'dead'
+        $null = New-Item -ItemType Directory -Force -Path $dead
+        Set-Content -LiteralPath (Join-Path $dead 'python.exe') -Value "#!/nonexistent/interpreter`n"
+        [System.IO.File]::SetUnixFileMode((Join-Path $dead 'python.exe'), [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
         $manifest = Join-Path $module 'SambaAD.psd1'
-        $both = Invoke-Script $search -Environment @{
+        $separator = [System.IO.Path]::PathSeparator
+        $found = Invoke-Script $search -Environment @{
             SAMBAAD_TEST_MANIFEST = $manifest
-            PATH = "$store$([System.IO.Path]::PathSeparator)$launcher"
+            PATH = "$dead$separator$store$separator$launcher"
         }
-        $lines = @($both.Output -split "`n")
+        $lines = @($found.Output -split "`n")
         if ($lines[0] -ne "$(Join-Path $launcher 'py.exe') -3" -or
-                $lines[1] -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)') {
-            throw "The interpreter search did not pass over a python.exe that runs nothing: $($both.Output)"
+                $lines[1] -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)' -or
+                $lines[2] -ne 'records: 1') {
+            throw "The interpreter search did not pass over a python.exe that runs nothing: $($found.Output)"
         }
-        $none = Invoke-Script $search -Environment @{ SAMBAAD_TEST_MANIFEST = $manifest; PATH = $store }
-        if ($none.Output -notmatch 'SambaAD\.BackendUnavailable.*No Python 3\.11 or later was found') {
+        $none = Invoke-Script $search -Environment @{
+            SAMBAAD_TEST_MANIFEST = $manifest
+            PATH = "$dead$separator$store"
+        }
+        if ($none.Output -notmatch 'SambaAD\.BackendUnavailable.*No Python 3\.11 or later was found' -or
+                $none.Output -notmatch 'records: 1') {
             throw "The interpreter search found no Python and answered: $($none.Output)"
         }
         $real = Join-Path $work 'real'

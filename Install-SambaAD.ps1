@@ -311,10 +311,12 @@ Import-Module -Name $env:SAMBAAD_ASSEMBLED_MANIFEST
 if ((Get-Command -Name Get-ADUser).Source -ne 'SambaAD') { exit 3 }
 $refusal = @()
 Get-ADUser -Identity 'CN=check,DC=invalid' -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal
+$own = @($refusal | Where-Object { $_.FullyQualifiedErrorId -like 'SambaAD.*' }) + @($refusal) |
+    Select-Object -First 1
 @{
     version = (Get-Module -Name SambaAD).Version.ToString()
-    errorId = if ($refusal.Count) { [string]$refusal[0].FullyQualifiedErrorId } else { '' }
-    message = if ($refusal.Count) { [string]$refusal[0] } else { '' }
+    errorId = if ($own) { [string]$own.FullyQualifiedErrorId } else { '' }
+    message = if ($own) { [string]$own } else { '' }
 } | ConvertTo-Json -Compress
 '@
     $encoded = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($check))
@@ -322,7 +324,7 @@ Get-ADUser -Identity 'CN=check,DC=invalid' -Server '' -ErrorAction SilentlyConti
     $saved = @{}
     foreach ($name in $names) {
         $saved[$name] = [System.Environment]::GetEnvironmentVariable($name)
-        [System.Environment]::SetEnvironmentVariable($name, $null)
+        Remove-Item -LiteralPath "Env:$name" -ErrorAction Ignore
     }
     try {
         $env:SAMBAAD_ASSEMBLED_MANIFEST = Join-Path $Path 'SambaAD.psd1'
@@ -331,7 +333,10 @@ Get-ADUser -Identity 'CN=check,DC=invalid' -Server '' -ErrorAction SilentlyConti
         $code = $LASTEXITCODE
     } finally {
         foreach ($name in $names) {
-            [System.Environment]::SetEnvironmentVariable($name, $saved[$name])
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction Ignore
+            if ($null -ne $saved[$name]) {
+                Set-Item -LiteralPath "Env:$name" -Value $saved[$name]
+            }
         }
     }
     if ($code -ne 0 -or -not $answer) {
@@ -386,6 +391,32 @@ function Switch-Module {
     }
 }
 
+# Removes a folder this script made or set aside, whatever modes it was left
+# with. On a POSIX system the owner is first given back the right to enter and
+# empty each directory, top down and without following a link: a folder made
+# read-only could otherwise never be removed, and would stop every later run.
+function Remove-Tree {
+    param([string]$Path)
+
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $IsWindows -and $item.PSIsContainer -and -not $item.LinkType) {
+        $open = [int][System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+        $pending = [System.Collections.Generic.Stack[string]]::new()
+        $pending.Push($item.FullName)
+        while ($pending.Count) {
+            $directory = $pending.Pop()
+            $mode = [int][System.IO.File]::GetUnixFileMode($directory)
+            [System.IO.File]::SetUnixFileMode($directory, [System.IO.UnixFileMode]($mode -bor $open))
+            foreach ($child in [System.IO.Directory]::EnumerateDirectories($directory)) {
+                if (-not [System.IO.DirectoryInfo]::new($child).LinkTarget) {
+                    $pending.Push($child)
+                }
+            }
+        }
+    }
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
 # Removes the folder a replaced or removed module was set aside in. The module
 # is already in its final state by then, so what cannot be removed is reported
 # and left, not failed on.
@@ -396,7 +427,7 @@ function Remove-Retired {
         return
     }
     try {
-        Remove-Item -LiteralPath $Path -Recurse -Force
+        Remove-Tree -Path $Path
     } catch {
         Write-Warning ("The previous copy could not be removed completely and is left at " +
             "'$Path': $(Get-Reason $_)")
@@ -437,11 +468,11 @@ function Write-ImportHint {
         Write-Output "${why}Import it with: Import-Module '$manifest'"
     }
     $holders = @($searched | Where-Object { Test-Path -LiteralPath (Join-Path $_ $ModuleName) })
-    if ($listed -and $holders.Count -gt 1) {
-        $others = @($holders | Where-Object { -not (Test-Inside -Path $_ -Root $here) } |
-            ForEach-Object { Join-Path $_ $ModuleName }) -join "', '"
-        Write-Warning ("SambaAD is also at '$others'. A new session loads the copy at " +
-            "'$(Join-Path $holders[0] $ModuleName)', the first on PSModulePath.")
+    $others = @($holders | Where-Object { -not (Test-Inside -Path $_ -Root $here) } |
+        ForEach-Object { Join-Path $_ $ModuleName } | Select-Object -Unique)
+    if ($listed -and $others) {
+        Write-Warning ("SambaAD is also at '$($others -join "', '")'. A new session loads the " +
+            "copy at '$(Join-Path $holders[0] $ModuleName)', the first on PSModulePath.")
     }
 }
 
@@ -484,7 +515,7 @@ if ($Uninstall) {
         # The folder is renamed before it is emptied, so a removal that cannot
         # finish leaves no half-removed module under the module's name.
         foreach ($leftover in $leftovers) {
-            Remove-Item -LiteralPath $leftover -Recurse -Force
+            Remove-Tree -Path $leftover
         }
         if ($installed) {
             [System.IO.Directory]::Move($target, $retired)
@@ -526,9 +557,16 @@ $made = [System.Collections.Generic.List[string]]::new()
 $installed = $false
 try {
     New-ParentDirectory -Path $parent -Shared $shared -Made $made
+    # A run stopped between the two renames left the previous module set aside
+    # and nothing under its name: it is put back first, so that a failure of
+    # this run leaves it in place like any other previous installation.
+    if (-not [System.IO.Directory]::Exists($target) -and
+            (Test-Path -LiteralPath (Join-Path $retired 'SambaAD.psd1') -PathType Leaf)) {
+        [System.IO.Directory]::Move($retired, $target)
+    }
     foreach ($leftover in $assembled, $retired) {
         if (Test-Path -LiteralPath $leftover) {
-            Remove-Item -LiteralPath $leftover -Recurse -Force
+            Remove-Tree -Path $leftover
         }
     }
     New-StandaloneModule -Target $assembled -From $from
