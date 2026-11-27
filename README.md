@@ -274,7 +274,11 @@ Get-ADObject 'OU=Staff,DC=example,DC=com' -Properties *
 Get-ADUser jdoe | Get-ADObject -Properties whenChanged
 ```
 
-`-Server` and `SAMBA_AD_SERVER` take the controller's DNS host name: Kerberos
+Every cmdlet takes `-Server`, and the module never looks for a controller by
+itself: a stock Samba controller does not announce itself to the locator the
+Windows cmdlets rely on, so the controller is always named, on the command, once
+for the session with `$PSDefaultParameterValues['*-AD*:Server']`, or in
+`SAMBA_AD_SERVER`. They take the controller's DNS host name: Kerberos
 authenticates `ldap/<name>`, and an IP address or an alias usually has no such
 principal.
 

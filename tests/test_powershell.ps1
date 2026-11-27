@@ -61,6 +61,40 @@ try {
         throw 'A piped object did not bind -Identity by its DistinguishedName.'
     }
 
+    # Every command names the controller it asks, and the module never looks for
+    # one: a Samba controller is not found the way the Windows cmdlets find
+    # theirs. So -Server is on every command, each passes it on, the variable
+    # SAMBA_AD_SERVER is its default, and what the caller gives comes first.
+    $saved = $env:SAMBA_AD_SERVER
+    Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
+    foreach ($exported in Get-Command -Module SambaAD) {
+        $parameter = $exported.Parameters['Server']
+        if (-not $parameter -or $parameter.ParameterType -ne [string]) {
+            throw "$($exported.Name) has no -Server parameter to name the domain controller."
+        }
+        $named = & $exported.Name -Identity whichserver -Server dc7.example.com
+        if ($named.DistinguishedName -ne 'CN=dc7.example.com') {
+            throw "$($exported.Name) did not ask the controller -Server named: $($named.DistinguishedName)"
+        }
+        if ((& $exported.Name -Identity whichserver).DistinguishedName -ne 'CN=') {
+            throw "$($exported.Name) asked a controller nobody named."
+        }
+    }
+    $env:SAMBA_AD_SERVER = 'dc8.example.com'
+    if ((Get-ADUser -Identity whichserver).DistinguishedName -ne 'CN=dc8.example.com') {
+        throw 'SAMBA_AD_SERVER did not name the controller.'
+    }
+    if ((Get-ADUser -Identity whichserver -Server dc7.example.com).DistinguishedName -ne 'CN=dc7.example.com') {
+        throw '-Server did not come before SAMBA_AD_SERVER.'
+    }
+    $PSDefaultParameterValues['Get-AD*:Server'] = 'dc9.example.com'
+    $defaulted = (Get-ADGroup -Identity whichserver).DistinguishedName
+    $PSDefaultParameterValues.Remove('Get-AD*:Server')
+    if ($defaulted -ne 'CN=dc9.example.com') {
+        throw "A default parameter value did not come before SAMBA_AD_SERVER: $defaulted"
+    }
+    if ($saved) { $env:SAMBA_AD_SERVER = $saved } else { Remove-Item Env:SAMBA_AD_SERVER }
+
     $captured = @()
     Get-ADUser -Identity missing -Server dc1 -ErrorAction SilentlyContinue `
         -ErrorVariable captured

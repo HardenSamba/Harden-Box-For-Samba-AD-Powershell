@@ -12,7 +12,8 @@ The read cmdlets of ticket #3. Four are implemented end to end:
 | `Get-ADObject` | `SambaAD.Object` | `get_ad_object` | DN, GUID, SID |
 
 Each takes `-Identity`, `-Server` (or the `SAMBA_AD_SERVER` environment
-variable) and `-Properties`. Each returns a typed object the format file renders
+variable) and `-Properties`; [Servers and failures](#servers-and-failures) says
+why the controller is always named. Each returns a typed object the format file renders
 as a table, and each writes a non-terminating `ErrorRecord` on failure so a
 pipeline under `-ErrorAction SilentlyContinue` continues.
 
@@ -298,6 +299,20 @@ properties, or the wildcard, adds a schema search for their syntax; an
 account-name identity adds a search of its own.
 
 ## Servers and failures
+
+Every cmdlet takes `-Server`, and every cmdlet added later must: the module
+never looks for a domain controller on its own. The Windows cmdlets find theirs
+through the locator, by asking for a controller that advertises Active Directory
+Web Services, and a stock Samba controller does not announce itself that way.
+Here the controller is always named, which works against any Samba domain. The
+name comes, in this order, from `-Server` on the command; from
+`$PSDefaultParameterValues`, as for any PowerShell parameter, where
+`$PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'` names it once
+for a session; or from the `SAMBA_AD_SERVER` environment variable. With none of
+the three a cmdlet contacts nothing and fails with `SambaAD.ServerRequired`. A
+pipeline does not carry the name from one command to the next: each command
+takes it from one of the three. `tests/test_powershell.ps1` checks the parameter
+on every exported command, so one added without it fails the build.
 
 `-Server` names the domain controller by its DNS host name. The session
 authenticates with Kerberos as the service `ldap/<name>`, and an IP address or an

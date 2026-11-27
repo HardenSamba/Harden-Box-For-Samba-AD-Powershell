@@ -41,6 +41,10 @@ if identity in MALFORMED:
     text, code = MALFORMED[identity]
     sys.stdout.write(text + "\n")
     raise SystemExit(code)
+# Answers with the server the request carried, so the boundary test can read
+# which controller a cmdlet named.
+if identity == "whichserver":
+    identity = f"CN={parameters.get('server')}"
 if identity == "missing":
     response: dict[str, object] = {
         "version": 1,
