@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The cmdlets of Harden Box for Samba AD, a binary PowerShell module over
+       Active Directory Web Services. It compiles against the lowest versions it
+       needs and ships none of them: PowerShell and its WCF client come from the
+       pwsh that loads it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>SambaAD</AssemblyName>
+    <RootNamespace>SambaAD</RootNamespace>
+    <Nullable>enable</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Version>0.3.0</Version>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Management.Automation" Version="7.4.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="System.ServiceModel.NetTcp" Version="6.2.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="System.ServiceModel.Primitives" Version="6.2.0" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

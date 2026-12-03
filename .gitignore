@@ -16,3 +16,5 @@ debian/*.debhelper
 debian/*.debhelper.log
 debian/samba-powershell/
 NuGet/
+csharp/**/bin/
+csharp/**/obj/
