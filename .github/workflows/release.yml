@@ -42,9 +42,8 @@ jobs:
           esac
           for found in \
             "debian/changelog=$(sed -n '1s/.*(\(.*\)-[^-]*).*/\1/p' debian/changelog)" \
-            "SambaAD.psd1=$(sed -n "s/.*ModuleVersion = '\(.*\)'.*/\1/p" powershell/SambaAD/SambaAD.psd1)" \
-            "pyproject.toml=$(sed -n 's/^version = "\(.*\)".*/\1/p' pyproject.toml)" \
-            "__init__.py=$(sed -n 's/^__version__ = "\(.*\)".*/\1/p' src/samba_powershell/__init__.py)" \
+            "SambaAD.psd1=$(sed -n "s/.*ModuleVersion = '\(.*\)'.*/\1/p" csharp/module/SambaAD.psd1)" \
+            "SambaAD.csproj=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' csharp/SambaAD/SambaAD.csproj)" \
             "MODULE.yaml=$(sed -n 's/^version: //p' MODULE.yaml)"; do
             if [ "${found#*=}" != "${GITHUB_REF_NAME#v}" ]; then
               echo "::error::tag $GITHUB_REF_NAME does not match ${found%%=*}, ${found#*=}"
@@ -160,7 +159,7 @@ jobs:
             "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb"
           dpkg -i /tmp/packages-microsoft-prod.deb
           apt-get update
-          apt-get install -y --no-install-recommends powershell
+          apt-get install -y --no-install-recommends powershell dotnet-sdk-8.0
 
       - name: Publish the module
         if: env.PSGALLERY_API_KEY != ''

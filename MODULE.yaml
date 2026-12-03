@@ -1,40 +1,185 @@
 name: samba-powershell
-summary: PowerShell on Linux for Samba Active Directory administration.
-version: 0.2.0
+summary: The Active Directory cmdlets of the Windows module on Linux, for Samba AD, over Active Directory Web Services.
+version: 0.3.0
 language:
-  primary: python
+  primary: csharp
   exceptions:
-  - component: cmdlet surface
+  - component: tests and installer
     language: powershell
-    reason: A PowerShell module cannot be written in Python.
+    reason: A PowerShell module is tested and installed from PowerShell.
+  - component: code generation and package checks
+    language: python
+    reason: Build-time tools only; nothing in Python runs when a cmdlet does.
 installs_on:
 - domain-controller
 - workstation
 requires:
   samba_ad_domain: true
-  modules: []
+  modules:
+  - name: samba-adws
+    strength: depends
+    reason: The cmdlets speak Active Directory Web Services, which samba-adws serves on the domain controller; this machine needs nothing of it.
   debian_packages:
   - powershell
-  - python3-ldap
-  - libsasl2-modules-gssapi-mit
+  - libgssapi-krb5-2
 provides:
   commands:
-  - samba-ad-backend
-  - Get-ADUser
+  - Add-ADCentralAccessPolicyMember
+  - Add-ADComputerServiceAccount
+  - Add-ADDomainControllerPasswordReplicationPolicy
+  - Add-ADFineGrainedPasswordPolicySubject
+  - Add-ADGroupMember
+  - Add-ADPrincipalGroupMembership
+  - Add-ADResourcePropertyListMember
+  - Clear-ADAccountExpiration
+  - Clear-ADClaimTransformLink
+  - Complete-ADServiceAccountMigration
+  - Disable-ADAccount
+  - Disable-ADOptionalFeature
+  - Enable-ADAccount
+  - Enable-ADOptionalFeature
+  - Get-ADAccountAuthorizationGroup
+  - Get-ADAccountResultantPasswordReplicationPolicy
+  - Get-ADAuthenticationPolicy
+  - Get-ADAuthenticationPolicySilo
+  - Get-ADCentralAccessPolicy
+  - Get-ADCentralAccessRule
+  - Get-ADClaimTransformPolicy
+  - Get-ADClaimType
   - Get-ADComputer
+  - Get-ADComputerServiceAccount
+  - Get-ADDCCloningExcludedApplicationList
+  - Get-ADDefaultDomainPasswordPolicy
+  - Get-ADDomain
+  - Get-ADDomainController
+  - Get-ADDomainControllerPasswordReplicationPolicy
+  - Get-ADDomainControllerPasswordReplicationPolicyUsage
+  - Get-ADFineGrainedPasswordPolicy
+  - Get-ADFineGrainedPasswordPolicySubject
+  - Get-ADForest
   - Get-ADGroup
+  - Get-ADGroupMember
   - Get-ADObject
+  - Get-ADOptionalFeature
+  - Get-ADOrganizationalUnit
+  - Get-ADPrincipalGroupMembership
+  - Get-ADReplicationAttributeMetadata
+  - Get-ADReplicationConnection
+  - Get-ADReplicationFailure
+  - Get-ADReplicationPartnerMetadata
+  - Get-ADReplicationQueueOperation
+  - Get-ADReplicationSite
+  - Get-ADReplicationSiteLink
+  - Get-ADReplicationSiteLinkBridge
+  - Get-ADReplicationSubnet
+  - Get-ADReplicationUpToDatenessVectorTable
+  - Get-ADResourceProperty
+  - Get-ADResourcePropertyList
+  - Get-ADResourcePropertyValueType
+  - Get-ADRootDSE
+  - Get-ADServiceAccount
+  - Get-ADTrust
+  - Get-ADUser
+  - Get-ADUserResultantPasswordPolicy
+  - Grant-ADAuthenticationPolicySiloAccess
+  - Install-ADServiceAccount
+  - Move-ADDirectoryServer
+  - Move-ADDirectoryServerOperationMasterRole
+  - Move-ADObject
+  - New-ADAuthenticationPolicy
+  - New-ADAuthenticationPolicySilo
+  - New-ADCentralAccessPolicy
+  - New-ADCentralAccessRule
+  - New-ADClaimTransformPolicy
+  - New-ADClaimType
+  - New-ADComputer
+  - New-ADDCCloneConfigFile
+  - New-ADFineGrainedPasswordPolicy
+  - New-ADGroup
+  - New-ADObject
+  - New-ADOrganizationalUnit
+  - New-ADReplicationSite
+  - New-ADReplicationSiteLink
+  - New-ADReplicationSiteLinkBridge
+  - New-ADReplicationSubnet
+  - New-ADResourceProperty
+  - New-ADResourcePropertyList
+  - New-ADServiceAccount
+  - New-ADUser
+  - Remove-ADAuthenticationPolicy
+  - Remove-ADAuthenticationPolicySilo
+  - Remove-ADCentralAccessPolicy
+  - Remove-ADCentralAccessPolicyMember
+  - Remove-ADCentralAccessRule
+  - Remove-ADClaimTransformPolicy
+  - Remove-ADClaimType
+  - Remove-ADComputer
+  - Remove-ADComputerServiceAccount
+  - Remove-ADDomainControllerPasswordReplicationPolicy
+  - Remove-ADFineGrainedPasswordPolicy
+  - Remove-ADFineGrainedPasswordPolicySubject
+  - Remove-ADGroup
+  - Remove-ADGroupMember
+  - Remove-ADObject
+  - Remove-ADOrganizationalUnit
+  - Remove-ADPrincipalGroupMembership
+  - Remove-ADReplicationSite
+  - Remove-ADReplicationSiteLink
+  - Remove-ADReplicationSiteLinkBridge
+  - Remove-ADReplicationSubnet
+  - Remove-ADResourceProperty
+  - Remove-ADResourcePropertyList
+  - Remove-ADResourcePropertyListMember
+  - Remove-ADServiceAccount
+  - Remove-ADUser
+  - Rename-ADObject
+  - Reset-ADServiceAccountMigration
+  - Reset-ADServiceAccountPassword
+  - Restore-ADObject
+  - Revoke-ADAuthenticationPolicySiloAccess
+  - Search-ADAccount
+  - Set-ADAccountAuthenticationPolicySilo
+  - Set-ADAccountControl
+  - Set-ADAccountExpiration
+  - Set-ADAccountPassword
+  - Set-ADAuthenticationPolicy
+  - Set-ADAuthenticationPolicySilo
+  - Set-ADCentralAccessPolicy
+  - Set-ADCentralAccessRule
+  - Set-ADClaimTransformLink
+  - Set-ADClaimTransformPolicy
+  - Set-ADClaimType
+  - Set-ADComputer
+  - Set-ADDefaultDomainPasswordPolicy
+  - Set-ADDomain
+  - Set-ADDomainMode
+  - Set-ADFineGrainedPasswordPolicy
+  - Set-ADForest
+  - Set-ADForestMode
+  - Set-ADGroup
+  - Set-ADObject
+  - Set-ADOrganizationalUnit
+  - Set-ADReplicationConnection
+  - Set-ADReplicationSite
+  - Set-ADReplicationSiteLink
+  - Set-ADReplicationSiteLinkBridge
+  - Set-ADReplicationSubnet
+  - Set-ADResourceProperty
+  - Set-ADResourcePropertyList
+  - Set-ADServiceAccount
+  - Set-ADUser
+  - Show-ADAuthenticationPolicyExpression
+  - Start-ADServiceAccountMigration
+  - Sync-ADObject
+  - Test-ADServiceAccount
+  - Undo-ADServiceAccountMigration
+  - Uninstall-ADServiceAccount
+  - Unlock-ADAccount
 writes:
   config_dir: /etc/hardensamba/samba-powershell/
   paths:
-  - /usr/bin/samba-ad-backend
-  - /usr/lib/python3/dist-packages/samba_powershell/
-  - /usr/lib/python3/dist-packages/samba_powershell-*.dist-info/
   - /usr/share/samba-powershell/
   - /usr/share/doc/samba-powershell/
-  - /usr/share/man/man1/samba-ad-backend.1.gz
   - /usr/local/share/powershell/Modules/SambaAD/
   - /usr/local/share/powershell/Modules/.SambaAD.new/
   - /usr/local/share/powershell/Modules/.SambaAD.old/
-  - /usr/local/bin/samba-ad-backend
-  - /usr/local/lib/samba-powershell/

@@ -9,7 +9,7 @@ param(
 # Run in a fresh pwsh, with no Import-Module: the cmdlets must complete their
 # parameter names before anything loaded the module, resolve from the installed
 # module alone, be listed where the installation put them, and reach the
-# backend, whose first refusal says which half of the installation answered.
+# module, whose read with no server stops before contacting anything.
 $ErrorActionPreference = 'Stop'
 
 if (Get-Module -Name SambaAD) {
@@ -30,10 +30,13 @@ $listed = @(Get-Module -ListAvailable -Name SambaAD)
 if ($listed.Count -ne 1 -or $listed[0].ModuleBase -ne $ModuleBase) {
     throw "Get-Module -ListAvailable SambaAD lists '$($listed.ModuleBase -join "', '")', not '$ModuleBase'."
 }
-$failure = @()
-Get-ADUser -Identity 'CN=Nobody,DC=example,DC=com' -ErrorAction SilentlyContinue `
-    -ErrorVariable failure
-if ($failure.Count -ne 1 -or $failure[0].FullyQualifiedErrorId -notlike "$ExpectedErrorId*") {
-    throw "The backend answered '$($failure.FullyQualifiedErrorId -join "', '")', not $ExpectedErrorId."
+$failure = $null
+try {
+    Get-ADUser -Identity 'CN=Nobody,DC=example,DC=com'
+} catch {
+    $failure = $_
 }
-Write-Output "SambaAD at ${ModuleBase}: completion, autoload, listing and backend checked."
+if (-not $failure -or $failure.FullyQualifiedErrorId -notlike "$ExpectedErrorId*") {
+    throw "The module answered '$($failure.FullyQualifiedErrorId)', not $ExpectedErrorId."
+}
+Write-Output "SambaAD at ${ModuleBase}: completion, autoload, listing and first refusal checked."

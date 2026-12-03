@@ -1,8 +1,8 @@
 # Publishes the module to a throwaway local repository and installs it from
 # there the two ways the gallery is used, Install-PSResource and Install-Module,
 # in a throwaway home, so what is proved is what an installation from the gallery
-# leaves: a folder that imports and runs its own backend with no package and no
-# execute bit. Run it where python3 and PowerShell are, with nothing else needed.
+# leaves: a folder that imports and answers with no package. Run it where
+# PowerShell is, from a checkout where tools/build_module.sh built the module.
 [CmdletBinding()]
 param(
     [Parameter()]
@@ -39,21 +39,21 @@ function Invoke-InHome {
 }
 
 # What every installation must then do, whichever command installed it: find the
-# module under the home, not start any other backend, and reach the backend's
-# first refusal, or a real read when a domain was named.
+# module under the home and give the first refusal of a read with no server,
+# or a real read when a domain was named.
 $check = @"
 `$ErrorActionPreference = 'Stop'
 Remove-Item Env:SAMBA_POWERSHELL_BACKEND, Env:SAMBA_AD_SERVER -ErrorAction Ignore
 Import-Module SambaAD
 `$module = Get-Module SambaAD
 if (-not `$module.ModuleBase.StartsWith(`$HOME)) { throw "Imported from `$(`$module.ModuleBase)" }
-if (-not (Test-Path (Join-Path `$module.ModuleBase 'backend/samba_powershell/cli.py'))) { throw 'No backend inside the module' }
+if (-not (Test-Path (Join-Path `$module.ModuleBase 'SambaAD.dll'))) { throw 'No compiled cmdlets inside the module' }
 if ((Get-Command Get-ADUser).Source -ne 'SambaAD') { throw 'Get-ADUser is not from SambaAD' }
 try {
     Get-ADUser someone -ErrorAction Stop
     throw 'A read with no server did not fail'
 } catch {
-    if (`$_.FullyQualifiedErrorId -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)') { throw "Unexpected: `$(`$_.FullyQualifiedErrorId) `$_" }
+    if (`$_.FullyQualifiedErrorId -notlike 'ActiveDirectoryCmdlet:SambaAD.ServerRequired*') { throw "Unexpected: `$(`$_.FullyQualifiedErrorId) `$_" }
 }
 if ('$Server') {
     `$user = Get-ADUser '$SamAccountName' -Server '$Server'

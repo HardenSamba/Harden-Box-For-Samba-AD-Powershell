@@ -1,7 +1,7 @@
 #!/bin/sh
 #
-# Stages the SambaAD module the way the PowerShell Gallery ships it, with its
-# backend inside it, since Install-Module copies one folder and nothing else:
+# Stages the SambaAD module the way the PowerShell Gallery ships it, one folder
+# Install-Module copies as it is, from the module tools/build_module.sh built:
 #
 #   sh tools/build_gallery_module.sh [destination]
 #
@@ -12,14 +12,12 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DEST=${1:-$ROOT/dist/gallery/SambaAD}
+BUILT=$ROOT/build/module/SambaAD
 
+[ -f "$BUILT/SambaAD.dll" ] || sh "$ROOT/tools/build_module.sh" "$BUILT"
 rm -rf "$DEST"
-mkdir -p "$DEST/backend"
-cp "$ROOT/powershell/SambaAD/SambaAD.psd1" "$ROOT/powershell/SambaAD/SambaAD.psm1" \
-    "$ROOT/powershell/SambaAD/SambaAD.Format.ps1xml" "$ROOT/LICENSE" "$DEST/"
-cp "$ROOT/tools/gallery/samba_ad_backend.py" "$DEST/backend/"
-cp -r "$ROOT/src/samba_powershell" "$DEST/backend/"
-find "$DEST" -type d -name __pycache__ -prune -exec rm -rf {} +
+mkdir -p "$DEST"
+cp "$BUILT/SambaAD.psd1" "$BUILT/SambaAD.dll" "$BUILT/LICENSE" "$DEST/"
 find "$DEST" -type d -exec chmod 0755 {} +
 find "$DEST" -type f -exec chmod 0644 {} +
 echo "$DEST"

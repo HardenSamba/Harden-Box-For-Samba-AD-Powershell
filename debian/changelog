@@ -1,3 +1,19 @@
+samba-powershell (0.3.0-1) unstable; urgency=medium
+
+  * Rewrite the module as a compiled PowerShell module that talks to the
+    Active Directory Web Services of the domain controller, served by
+    samba-adws, as the Windows ActiveDirectory module does.
+  * Export the 151 cmdlets of the Windows module with their parameters;
+    Get-ADRootDSE, Get-ADObject, Get-ADUser, Get-ADComputer, Get-ADGroup and
+    Get-ADOrganizationalUnit read the directory, the others are not
+    implemented yet or cannot be backed by a Samba controller, and say so.
+  * Give every cmdlet -Server, since a Samba controller is not found through
+    the locator.
+  * Drop the Python backend, python3-ldap and the LDAP transport, and
+    install.sh: Install-SambaAD.ps1 installs the standalone module.
+
+ -- CaracalC <martin.ptit@gmail.com>  Thu, 03 Dec 2026 23:00:00 +0100
+
 samba-powershell (0.2.0-1) unstable; urgency=medium
 
   * Read the directory directly over LDAP with the caller's Kerberos ticket.

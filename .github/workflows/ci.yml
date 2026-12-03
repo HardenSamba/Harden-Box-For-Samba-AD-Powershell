@@ -6,28 +6,12 @@ on:
   pull_request:
 
 jobs:
-  test:
+  module:
     runs-on: ubuntu-latest
     container: debian:stable
     steps:
       - uses: actions/checkout@v4
-      - name: Install tooling
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends python3 python3-pytest mypy ca-certificates
-      - name: Types
-        run: mypy --strict src
-      - name: Tests
-        run: PYTHONPATH=src python3 -m pytest tests -q
-      - name: Measure process transports
-        run: python3 benchmarks/transport.py
-
-  powershell:
-    runs-on: ubuntu-latest
-    container: debian:stable
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install the acceptance runtime
+      - name: Install the .NET SDK and PowerShell from Microsoft's repository
         shell: bash
         run: |
           apt-get update
@@ -37,34 +21,38 @@ jobs:
             "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb"
           dpkg -i /tmp/packages-microsoft-prod.deb
           apt-get update
-          apt-get install -y --no-install-recommends powershell
-      - name: Validate the module manifest
-        shell: pwsh
+          apt-get install -y --no-install-recommends dotnet-sdk-8.0 powershell
+      - name: Check the generated code is current
+        shell: bash
         run: |
-          $manifest = Test-ModuleManifest powershell/SambaAD/SambaAD.psd1
-          if ($manifest.ExportedFunctions.Keys -notcontains 'Get-ADUser') {
-            throw 'Get-ADUser is not exported by the module manifest.'
-          }
-      - name: Test the PowerShell boundary
+          python3 csharp/codegen/generate.py
+          git config --global --add safe.directory "$PWD"
+          git diff --exit-code -- csharp
+      - name: Build the module
+        run: sh tools/build_module.sh
+      - name: Compare the cmdlets with the Windows module's
         shell: pwsh
-        run: ./tests/test_powershell.ps1 -PythonPath (Get-Command python3).Source
-      - name: Compose the module with the real backend
+        run: ./tests/test_cmdlet_surface.ps1
+      - name: Translate -Filter
         shell: pwsh
-        run: ./tests/test_composition.ps1 -PythonPath (Get-Command python3).Source
+        run: ./tests/test_filter.ps1
       - name: Install the standalone module with Install-SambaAD.ps1
         shell: pwsh
         run: ./tests/test_install.ps1
-      - name: Measure PowerShell to Python transports
-        shell: pwsh
-        run: ./benchmarks/transport.ps1 -PythonPath (Get-Command python3).Source
 
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: '3.12'
+          dotnet-version: '8.0.x'
+      - name: Build the module
+        shell: bash
+        run: sh tools/build_module.sh
+      - name: Compare the cmdlets with the Windows module's
+        shell: pwsh
+        run: ./tests/test_cmdlet_surface.ps1
       - name: Install the standalone module with Install-SambaAD.ps1
         shell: pwsh
         run: ./tests/test_install.ps1
@@ -79,5 +67,3 @@ jobs:
         run: docker run --rm -v "$PWD:/src" -w /src debian:stable sh tests/package/ci_install.sh
       - name: Install from a signed archive in a fresh debian:stable, through apt alone
         run: docker run --rm -v "$PWD:/src" -w /src debian:stable sh tests/package/test_apt_archive.sh
-      - name: Read a real domain with no samba-adws anywhere
-        run: docker run --rm --privileged --hostname dc1 -v "$PWD:/src" -w /src debian:stable sh tests/package/ci_live.sh

@@ -1,11 +1,11 @@
 # Runs Install-SambaAD.ps1 into throwaway directories and checks what it leaves:
-# a standalone SambaAD folder that a fresh pwsh imports and whose own backend
+# a standalone SambaAD folder that a fresh pwsh imports and whose cmdlets
 # answers, with no package, no execute bit and no server to reach. It checks
 # that the installer is idempotent, installs from a staged folder, keeps a
 # working module when the new one does not import, refuses what it must not
 # replace or cannot name safely, installs for one user, and removes what it
 # installed. It also checks how the module finds its interpreter. It runs
-# unprivileged wherever PowerShell and Python are, and is written for Windows as
+# unprivileged wherever PowerShell is, and is written for Windows as
 # for Linux; the cases that need a POSIX file system or a redirected home are
 # skipped on Windows.
 $ErrorActionPreference = 'Stop'
@@ -112,13 +112,10 @@ function Assert-Works {
     if ($run.ExitCode -ne 0) {
         throw "$What failed its check: $($run.Output)"
     }
-    if (Get-ChildItem -LiteralPath $Module -Recurse -Force -Filter '__pycache__') {
-        throw "$What holds byte-compiled Python after a cmdlet ran."
-    }
 }
 
 # What a fresh session must find in an installed folder: the module imports from
-# there, its cmdlets resolve, and the bundled backend gives the first refusal.
+# there, its cmdlets resolve, and a read with no server stops before contacting one.
 $check = @'
 param([string]$Module)
 $ErrorActionPreference = 'Stop'
@@ -134,26 +131,10 @@ try {
     Get-ADUser someone -ErrorAction Stop
     throw 'A read with no server did not fail'
 } catch {
-    if ($_.FullyQualifiedErrorId -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)') {
+    if ($_.FullyQualifiedErrorId -notlike 'ActiveDirectoryCmdlet:SambaAD.ServerRequired*') {
         throw "Unexpected: $($_.FullyQualifiedErrorId) $_"
     }
 }
-'@
-
-# What the module must do where Windows would look for its interpreter, with
-# stand-ins for python.exe and the py launcher first on PATH: it prints the
-# interpreter it chose and the identifier of the first refusal.
-$search = @'
-$ErrorActionPreference = 'Stop'
-Remove-Item Env:SAMBA_POWERSHELL_BACKEND, Env:SAMBA_AD_SERVER -ErrorAction Ignore
-Import-Module $env:SAMBAAD_TEST_MANIFEST
-$module = Get-Module SambaAD
-& $module { $script:FindPython = $true }
-$refusal = @()
-Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal
-& $module { "$script:BackendCommand $($script:BackendArguments[0])" }
-"$($refusal[0].FullyQualifiedErrorId) $($refusal[0])"
-"records: $($refusal.Count)"
 '@
 
 try {
@@ -168,19 +149,15 @@ try {
     if (Test-Path -LiteralPath (Join-Path $module 'stale.txt')) {
         throw 'The second installation kept a file of the first.'
     }
-    foreach ($file in 'SambaAD.psd1', 'SambaAD.psm1', 'SambaAD.Format.ps1xml',
-            'backend/samba_ad_backend.py', 'backend/samba_powershell/cli.py') {
+    foreach ($file in 'SambaAD.psd1', 'SambaAD.dll', 'LICENSE') {
         if (-not (Test-Path -LiteralPath (Join-Path $module $file) -PathType Leaf)) {
             throw "The installed module lacks $file."
         }
     }
-    if (Get-ChildItem -LiteralPath $module -Recurse -Force -Filter '__pycache__') {
-        throw 'The installed module holds byte-compiled Python.'
-    }
     Assert-NoLeftover $first
     if (-not $IsWindows) {
-        $psm1 = [System.IO.File]::GetUnixFileMode((Join-Path $module 'SambaAD.psm1'))
-        $folder = [System.IO.File]::GetUnixFileMode((Join-Path $module 'backend'))
+        $psm1 = [System.IO.File]::GetUnixFileMode((Join-Path $module 'SambaAD.dll'))
+        $folder = [System.IO.File]::GetUnixFileMode($module)
         if ([int]$psm1 -ne 0x1A4 -or [int]$folder -ne 0x1ED) {
             throw "Modes are $psm1 and $folder, not 0644 and 0755."
         }
@@ -220,7 +197,7 @@ try {
     # A module that does not import never takes the place of one that does.
     $broken = Join-Path $work 'broken'
     Copy-Item -LiteralPath $staged -Destination $broken -Recurse
-    Set-Content -LiteralPath (Join-Path $broken 'SambaAD.psm1') -Value 'function {'
+    Set-Content -LiteralPath (Join-Path $broken 'SambaAD.dll') -Value 'not an assembly'
     Set-Content -LiteralPath (Join-Path $staged 'marker.txt') -Value 'the working installation'
     Assert-Refused (Invoke-Installer '-Destination', $second, '-Source', $broken) 'does not import' 'A module that does not import'
     if (-not (Test-Path -LiteralPath (Join-Path $staged 'marker.txt'))) {
@@ -260,14 +237,6 @@ try {
     Assert-Refused (Invoke-Installer '-Destination', $third, '-Source', $foreign) 'not a standalone SambaAD module' 'A source that is not a module'
     if (Test-Path -LiteralPath $third) {
         throw 'A refused installation created its destination.'
-    }
-    $manual = Join-Path $work 'manual'
-    $null = New-Item -ItemType Directory -Force -Path (Join-Path $manual 'SambaAD')
-    foreach ($file in 'SambaAD.psd1', 'SambaAD.psm1', 'SambaAD.Format.ps1xml') {
-        Copy-Item -LiteralPath (Join-Path $module $file) -Destination (Join-Path $manual 'SambaAD')
-    }
-    foreach ($arguments in @('-Destination', $manual), @('-Destination', $manual, '-Uninstall')) {
-        Assert-Refused (Invoke-Installer $arguments) 'without its backend' 'A module install.sh would leave'
     }
     $gallery = Join-Path $work 'gallery'
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $gallery 'SambaAD')
@@ -319,7 +288,7 @@ try {
         $own = @{ HOME = $userHome; XDG_DATA_HOME = $null; PSModulePath = $null }
         Assert-Installed (Invoke-Installer '-Scope', 'CurrentUser' -Environment $own) 'The installation for one user'
         $personal = Join-Path $userHome '.local/share/powershell/Modules/SambaAD'
-        if (-not (Test-Path -LiteralPath (Join-Path $personal 'backend/samba_ad_backend.py'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $personal 'SambaAD.dll'))) {
             throw 'The installation for one user is not in the user module directory.'
         }
         $byName = Invoke-Script 'Import-Module SambaAD; (Get-Module SambaAD).ModuleBase' -Environment $own
@@ -332,20 +301,8 @@ try {
         }
     }
 
-    # A standalone folder whose backend cannot be read says so by name.
-    $hollow = Join-Path $work 'hollow'
-    Copy-Item -LiteralPath $module -Destination $hollow -Recurse
-    Remove-Item -LiteralPath (Join-Path $hollow 'backend/samba_ad_backend.py')
-    $unread = Invoke-Script ("Import-Module '$hollow/SambaAD.psd1'; " +
-        "Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal; " +
-        '"$($refusal.Count) $($refusal[0].FullyQualifiedErrorId) $($refusal[0])"')
-    if ($unread.Output -notmatch '^1 SambaAD\.BackendUnavailable.*is missing or cannot be read') {
-        throw "A folder without its launcher answered: $($unread.Output)"
-    }
-
     # Modes a module can be left with never stand in the way: a module made
-    # read-only is replaced and removed like any other, with nothing left, and
-    # a backend the caller cannot read is named.
+    # read-only is replaced and removed like any other, with nothing left.
     if (-not $IsWindows) {
         $locked = Join-Path $work 'locked'
         Assert-Installed (Invoke-Installer '-Destination', $locked) 'The installation to be made read-only'
@@ -360,68 +317,6 @@ try {
         Assert-Installed (Invoke-Installer '-Destination', $locked, '-Uninstall') 'The removal of a read-only module'
         if (Get-ChildItem -LiteralPath $locked -Force) {
             throw 'The removal of a read-only module left something behind.'
-        }
-        if (-not [System.Environment]::IsPrivilegedProcess) {
-            & chmod 000 (Join-Path $hollow 'backend/samba_powershell/cli.py')
-            Copy-Item -LiteralPath (Join-Path $module 'backend/samba_ad_backend.py') -Destination (Join-Path $hollow 'backend')
-            $closed = Invoke-Script ("Import-Module '$hollow/SambaAD.psd1'; " +
-                "Get-ADUser someone -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal; " +
-                '"$($refusal.Count) $($refusal[0].FullyQualifiedErrorId) $($refusal[0])"')
-            & chmod 644 (Join-Path $hollow 'backend/samba_powershell/cli.py')
-            if ($closed.Output -notmatch '^1 SambaAD\.BackendUnavailable.*cli\.py.*is missing or cannot be read') {
-                throw "A backend the caller cannot read answered: $($closed.Output)"
-            }
-        }
-    }
-
-    # The interpreter search Windows needs, exercised here with stand-ins: a
-    # python.exe that runs nothing, as the Microsoft Store's does, is passed
-    # over for the launcher, and when nothing runs the module says so.
-    if (-not $IsWindows) {
-        $store = Join-Path $work 'store'
-        $launcher = Join-Path $work 'launcher'
-        $null = New-Item -ItemType Directory -Force -Path $store, $launcher
-        Set-Content -LiteralPath (Join-Path $store 'python.exe') -Value "#!/bin/sh`necho 'Python was not found' >&2`nexit 9"
-        Set-Content -LiteralPath (Join-Path $launcher 'py.exe') -Value "#!/bin/sh`n[ `"`$1`" = -3 ] && shift`nexec /usr/bin/python3 `"`$@`""
-        foreach ($file in (Join-Path $store 'python.exe'), (Join-Path $launcher 'py.exe')) {
-            [System.IO.File]::SetUnixFileMode($file, [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
-        }
-        $dead = Join-Path $work 'dead'
-        $null = New-Item -ItemType Directory -Force -Path $dead
-        Set-Content -LiteralPath (Join-Path $dead 'python.exe') -Value "#!/nonexistent/interpreter`n"
-        [System.IO.File]::SetUnixFileMode((Join-Path $dead 'python.exe'), [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
-        $manifest = Join-Path $module 'SambaAD.psd1'
-        $separator = [System.IO.Path]::PathSeparator
-        $found = Invoke-Script $search -Environment @{
-            SAMBAAD_TEST_MANIFEST = $manifest
-            PATH = "$dead$separator$store$separator$launcher"
-        }
-        $lines = @($found.Output -split "`n")
-        if ($lines[0] -ne "$(Join-Path $launcher 'py.exe') -3" -or
-                $lines[1] -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)' -or
-                $lines[2] -ne 'records: 1') {
-            throw "The interpreter search did not pass over a python.exe that runs nothing: $($found.Output)"
-        }
-        $none = Invoke-Script $search -Environment @{
-            SAMBAAD_TEST_MANIFEST = $manifest
-            PATH = "$dead$separator$store"
-        }
-        if ($none.Output -notmatch 'SambaAD\.BackendUnavailable.*No Python 3\.11 or later was found' -or
-                $none.Output -notmatch 'records: 1') {
-            throw "The interpreter search found no Python and answered: $($none.Output)"
-        }
-        $real = Join-Path $work 'real'
-        $null = New-Item -ItemType Directory -Force -Path $real
-        Set-Content -LiteralPath (Join-Path $real 'python.exe') -Value "#!/bin/sh`nexec /usr/bin/python3 `"`$@`""
-        [System.IO.File]::SetUnixFileMode((Join-Path $real 'python.exe'), [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
-        $plain = Invoke-Script $search -Environment @{
-            SAMBAAD_TEST_MANIFEST = $manifest
-            PATH = "$store$([System.IO.Path]::PathSeparator)$real$([System.IO.Path]::PathSeparator)$launcher"
-        }
-        $lines = @($plain.Output -split "`n")
-        if ($lines[0] -ne "$(Join-Path $real 'python.exe') -B" -or
-                $lines[1] -notmatch '^SambaAD\.(ServerRequired|ClientUnavailable)') {
-            throw "The interpreter search did not take the first python.exe that runs: $($plain.Output)"
         }
     }
 

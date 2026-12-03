@@ -58,20 +58,13 @@ cp /tmp/InRelease.good "$ARCHIVE/dists/$VERSION_CODENAME/InRelease"
 apt-get update
 apt-get install -y --no-install-recommends samba-powershell
 
-for package in samba-powershell python3-ldap libsasl2-modules-gssapi-mit powershell; do
+for package in samba-powershell powershell libgssapi-krb5-2; do
     dpkg -s "$package" >/dev/null 2>&1 || fail "$package is not installed"
 done
-if dpkg -s samba-adws >/dev/null 2>&1; then
-    fail "samba-adws was installed"
-fi
-python3 -c 'import ldap, ldap.sasl, ldap.controls' || fail "python-ldap does not import"
-ls /usr/lib/x86_64-linux-gnu/sasl2/libgssapiv2.* >/dev/null 2>&1 \
-    || ls /usr/lib/*/sasl2/libgssapiv2.* >/dev/null 2>&1 \
-    || fail "the Kerberos SASL plugin is missing"
 
 pwsh -NoProfile -NonInteractive -File tests/package/check_module.ps1 \
     -ModuleBase /usr/local/share/powershell/Modules/SambaAD \
-    -ExpectedErrorId SambaAD.ServerRequired
+    -ExpectedErrorId ActiveDirectoryCmdlet:SambaAD.ServerRequired
 
 apt-get purge -y samba-powershell
 rm -rf "$ARCHIVE" "$GNUPGHOME" "$SOURCE"

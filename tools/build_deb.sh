@@ -44,7 +44,7 @@ trap 'exit 1' HUP INT TERM
 # dist/, which the build does not read; it goes through a file, so that a
 # source the copy could not read stops the build instead of dropping out of it.
 mkdir "$WORK/samba-powershell"
-tar -c --exclude=./.git --exclude=./dist -f "$WORK/source.tar" .
+tar -c --exclude=./.git --exclude=./dist --exclude=./build -f "$WORK/source.tar" .
 tar -x -C "$WORK/samba-powershell" -f "$WORK/source.tar"
 rm -f "$WORK/source.tar"
 (cd "$WORK/samba-powershell" && dpkg-buildpackage -us -uc -b)

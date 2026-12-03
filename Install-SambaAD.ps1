@@ -7,8 +7,8 @@ Installs Harden Box for Samba AD, the SambaAD PowerShell module, on Windows or
 Linux, as one standalone folder, and removes it again with -Uninstall.
 
 .DESCRIPTION
-Assembles the standalone module, the SambaAD folder holding the cmdlets and
-their Python backend, and puts it in a PowerShell module path:
+Assembles the standalone module, the SambaAD folder holding the compiled
+cmdlets and their manifest, and puts it in a PowerShell module path:
 
   AllUsers     /usr/local/share/powershell/Modules       on Linux and macOS
                $env:ProgramFiles\PowerShell\Modules      on Windows
@@ -21,14 +21,14 @@ standalone folder is staged for deployment by hand:
   pwsh ./Install-SambaAD.ps1 -Destination ./dist
 
 The installation contacts no server. It needs no domain controller, no ADWS
-service and no Kerberos ticket: those matter only when a cmdlet runs. A missing
-Python interpreter or python-ldap is reported as a warning, not a failure.
+service and no Kerberos ticket: those matter only when a cmdlet runs.
 
 The module is assembled beside its final place, imported there in a fresh pwsh,
 and only then given the module's name: an installation that fails leaves the
 previous one as it was.
 
-Run it from a checkout, or name with -Source a SambaAD folder staged earlier.
+Run it from a checkout where tools/build_module.sh has built the module, or
+name with -Source a SambaAD folder staged earlier.
 
 .PARAMETER Scope
 AllUsers, the default, installs for every user of the machine and needs an
@@ -79,7 +79,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 $ModuleName = 'SambaAD'
-$ModuleFiles = 'SambaAD.psd1', 'SambaAD.psm1', 'SambaAD.Format.ps1xml'
+$ModuleFiles = 'SambaAD.psd1', 'SambaAD.dll'
 $PackageModule = '/usr/share/samba-powershell/Modules/SambaAD'
 
 # The parent directory PowerShell searches for modules in the given scope.
@@ -143,13 +143,12 @@ function Get-Reason {
     return $reason.Message
 }
 
-# Whether the folder is a standalone SambaAD module: the three module files and
-# the backend with its launcher.
+# Whether the folder is a standalone SambaAD module: its manifest and its
+# compiled cmdlets.
 function Test-StandaloneModule {
     param([string]$Path)
 
-    foreach ($file in $ModuleFiles + 'backend/samba_ad_backend.py' +
-            'backend/samba_powershell/cli.py') {
+    foreach ($file in $ModuleFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $Path $file) -PathType Leaf)) {
             return $false
         }
@@ -172,54 +171,34 @@ function Get-ModuleSource {
         return @{ Staged = $staged }
     }
     Assert-PlainPath -Path $PSScriptRoot -What 'The checkout'
-    $from = @{
-        Module = Join-Path $PSScriptRoot 'powershell/SambaAD'
-        Backend = Join-Path $PSScriptRoot 'src/samba_powershell'
-        Launcher = Join-Path $PSScriptRoot 'tools/gallery/samba_ad_backend.py'
+    $built = Join-Path $PSScriptRoot 'build/module/SambaAD'
+    if (-not (Test-StandaloneModule -Path $built)) {
+        throw ("Run Install-SambaAD.ps1 from a checkout after 'sh tools/build_module.sh', or give " +
+            "-Source: '$built' holds no built module.")
     }
-    foreach ($needed in $from.Values) {
-        if (-not (Test-Path -LiteralPath $needed)) {
-            throw "Run Install-SambaAD.ps1 from a checkout, or give -Source: '$needed' is missing."
-        }
-    }
-    return $from
+    return @{ Staged = $built }
 }
 
-# Copies one directory tree without the byte-compiled Python a test run leaves.
+# Copies one directory tree.
 function Copy-Tree {
     param([string]$From, [string]$To)
 
     $null = [System.IO.Directory]::CreateDirectory($To)
     foreach ($item in Get-ChildItem -LiteralPath $From -Force) {
         if ($item.PSIsContainer) {
-            if ($item.Name -ne '__pycache__') {
-                Copy-Tree -From $item.FullName -To (Join-Path $To $item.Name)
-            }
-        } elseif ($item.Extension -notin '.pyc', '.pyo') {
+            Copy-Tree -From $item.FullName -To (Join-Path $To $item.Name)
+        } else {
             Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $To $item.Name)
         }
     }
 }
 
-# Writes the standalone module into the given folder, from what Get-ModuleSource
-# named.
+# Writes the standalone module into the given folder, from the folder
+# Get-ModuleSource named.
 function New-StandaloneModule {
     param([string]$Target, [hashtable]$From)
 
-    if ($From.ContainsKey('Staged')) {
-        Copy-Tree -From $From.Staged -To $Target
-        return
-    }
-    $null = [System.IO.Directory]::CreateDirectory((Join-Path $Target 'backend'))
-    foreach ($file in $ModuleFiles) {
-        Copy-Item -LiteralPath (Join-Path $From.Module $file) -Destination (Join-Path $Target $file)
-    }
-    $license = Join-Path $PSScriptRoot 'LICENSE'
-    if (Test-Path -LiteralPath $license) {
-        Copy-Item -LiteralPath $license -Destination (Join-Path $Target 'LICENSE')
-    }
-    Copy-Item -LiteralPath $From.Launcher -Destination (Join-Path $Target 'backend/samba_ad_backend.py')
-    Copy-Tree -From $From.Backend -To (Join-Path $Target 'backend/samba_powershell')
+    Copy-Tree -From $From.Staged -To $Target
 }
 
 # Makes the module folder readable by every user whatever the umask was:
@@ -264,8 +243,8 @@ function New-ParentDirectory {
 }
 
 # Refuses a target this script must not replace or remove: a link, which on
-# Debian is the package's, a module another tool installed, or a folder that
-# holds something else. A standalone folder, complete or not, is this script's.
+# Debian is the package's, a module the gallery tools installed, or a folder
+# that holds something else. A SambaAD folder, complete or not, is this script's.
 function Assert-Replaceable {
     param([string]$Target)
 
@@ -278,11 +257,7 @@ function Assert-Replaceable {
             'package made it, manage the module with apt; otherwise remove the link first.')
     }
     if (Test-Path -LiteralPath (Join-Path $Target 'SambaAD.psd1') -PathType Leaf) {
-        if (Test-Path -LiteralPath (Join-Path $Target 'backend') -PathType Container) {
-            return
-        }
-        throw ("'$Target' holds a SambaAD module without its backend, as install.sh leaves " +
-            "it. Remove that installation first, with 'sh install.sh --uninstall'.")
+        return
     }
     $versions = if ($item.PSIsContainer) { Get-ChildItem -LiteralPath $Target -Directory -Force }
     foreach ($version in $versions) {
@@ -295,12 +270,11 @@ function Assert-Replaceable {
     throw "'$Target' exists and is not a SambaAD module; it was left as it is."
 }
 
-# Imports the assembled folder in a fresh pwsh and asks its backend for a read
-# with no server, so success is what a new session will see, not what this one
-# holds. The path travels in the environment, never in the code, whatever
-# characters it has. The child keeps the stored execution policy rather than a
-# -ExecutionPolicy given to this run, and the backend the folder carries rather
-# than one this session overrides. It returns the version and the refusal.
+# Imports the assembled folder in a fresh pwsh and asks for a read with no
+# server, so success is what a new session will see, not what this one holds.
+# The path travels in the environment, never in the code, whatever characters
+# it has. The child keeps the stored execution policy rather than a
+# -ExecutionPolicy given to this run. It returns the version and the refusal.
 function Test-AssembledModule {
     param([string]$Path)
 
@@ -310,9 +284,12 @@ Remove-Item -Path Env:SAMBA_AD_SERVER -ErrorAction Ignore
 Import-Module -Name $env:SAMBAAD_ASSEMBLED_MANIFEST
 if ((Get-Command -Name Get-ADUser).Source -ne 'SambaAD') { exit 3 }
 $refusal = @()
-Get-ADUser -Identity 'CN=check,DC=invalid' -Server '' -ErrorAction SilentlyContinue -ErrorVariable refusal
-$own = @($refusal | Where-Object { $_.FullyQualifiedErrorId -like 'SambaAD.*' }) + @($refusal) |
-    Select-Object -First 1
+try {
+    Get-ADUser -Identity 'CN=check,DC=invalid' -Server ''
+} catch {
+    $refusal = @($_)
+}
+$own = @($refusal) | Select-Object -First 1
 @{
     version = (Get-Module -Name SambaAD).Version.ToString()
     errorId = if ($own) { [string]$own.FullyQualifiedErrorId } else { '' }
@@ -320,7 +297,7 @@ $own = @($refusal | Where-Object { $_.FullyQualifiedErrorId -like 'SambaAD.*' })
 } | ConvertTo-Json -Compress
 '@
     $encoded = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($check))
-    $names = 'SAMBAAD_ASSEMBLED_MANIFEST', 'PSExecutionPolicyPreference', 'SAMBA_POWERSHELL_BACKEND'
+    $names = 'SAMBAAD_ASSEMBLED_MANIFEST', 'PSExecutionPolicyPreference'
     $saved = @{}
     foreach ($name in $names) {
         $saved[$name] = [System.Environment]::GetEnvironmentVariable($name)
@@ -350,24 +327,15 @@ $own = @($refusal | Where-Object { $_.FullyQualifiedErrorId -like 'SambaAD.*' })
 }
 
 # Says what the cmdlets will still need at run time, from the refusal the
-# module's own backend gave to a read with no server: it asks for a server when
-# all is there, and names Python or python-ldap when one is missing. None of it
-# fails the installation.
+# module gave to a read with no server: it asks for a server when all is
+# there. None of it fails the installation.
 function Write-RuntimeWarning {
     param([string]$ErrorId, [string]$Message)
 
-    $packages = 'On Debian: apt install python3-ldap libsasl2-modules-gssapi-mit.'
-    if ($ErrorId -like 'SambaAD.ServerRequired*') {
+    if ($ErrorId -like '*SambaAD.ServerRequired*') {
         return
     }
-    if ($ErrorId -like 'SambaAD.ClientUnavailable*') {
-        Write-Warning "python-ldap was not found; the cmdlets need it. $packages"
-    } elseif ($ErrorId -like 'SambaAD.BackendUnavailable*') {
-        Write-Warning ('Python 3.11 or later was not found; the cmdlets need it, with ' +
-            "python-ldap. $packages")
-    } else {
-        Write-Warning "The backend of the module does not answer as expected ($ErrorId): $Message"
-    }
+    Write-Warning "The module does not answer as expected ($ErrorId): $Message"
 }
 
 # Gives the assembled folder the module's name by renaming, so the module is at
