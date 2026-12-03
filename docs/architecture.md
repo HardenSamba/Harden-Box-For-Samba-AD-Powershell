@@ -84,18 +84,31 @@ derives from one of the hand-written bases:
 - `ADCmdlet`, the root: resolves the controller from `-Server` or its
   fallbacks, opens the session on first use, refuses `-AuthType Basic`, turns
   transport failures and SOAP faults into the module's exceptions, and gives
-  every failure the error identifier shape of the Windows module. The 145
-  cmdlets not implemented yet derive from it directly and stop in
+  every failure the error identifier shape of the Windows module. The 130
+  cmdlets not implemented derive from it directly and stop in
   `ProcessRecord`, either with `NotImplementedException` or with
   `ADNotSupportedException`.
 - `ADGetCmdlet`, for `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`,
-  `Get-ADGroup` and `Get-ADOrganizationalUnit`: the Identity, Filter and
-  LdapFilter parameter sets, `-Properties`, `-SearchBase`, `-SearchScope`,
-  `-ResultPageSize`, `-ResultSetSize` and `-Partition`, identity resolution and
-  the building of the returned objects. A generated subclass adds only its
-  object type, its typed `-Identity` and the common `-Server`, `-Credential`
-  and `-AuthType`.
+  `Get-ADGroup`, `Get-ADOrganizationalUnit`, `Get-ADServiceAccount`,
+  `Get-ADFineGrainedPasswordPolicy` and `Get-ADOptionalFeature`: the Identity,
+  Filter and LdapFilter parameter sets, `-Properties`, `-SearchBase`,
+  `-SearchScope`, `-ResultPageSize` and `-ResultSetSize`, identity resolution
+  and the building of the returned objects. A generated subclass adds only its
+  object type, its typed `-Identity`, `-Partition` where the Windows cmdlet
+  has it, and the common `-Server`, `-Credential` and `-AuthType`.
 - `ADRootDseCmdlet`, for `Get-ADRootDSE`.
+
+The cmdlets in `PARTIAL` in the generator derive from `ADCmdlet` and get every
+parameter from the generator, but no `ProcessRecord`: a hand-written part of
+the same partial class supplies it. `Cmdlets/TopologyCmdlets.cs` holds the
+domain, forest, domain controller, default password policy and trust reads,
+`Cmdlets/MembershipCmdlets.cs` the membership reads and `Search-ADAccount`.
+The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
+paged searches streamed as they arrive, `-Properties` checked against the
+schema) and `ADCmdlet.Topology.cs` (cross-references, role owners, the domain,
+forest and domain controller objects). `Query/LdapMatcher.cs` evaluates a
+translated `-Filter` on the client for objects the module assembles, such as
+domain controllers.
 
 The classes are `partial` so that hand-written code can add to one cmdlet
 without editing generated code: `GetCmdlets.cs` gives `GetADObjectCommand` its
@@ -298,7 +311,7 @@ $PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'
 Get-ADUser Administrator | Get-Member
 ```
 
-What has run: `tests/test_live.ps1` passes its 47 read-only checks against the
+What has run: `tests/test_live.ps1` passes its 66 read-only checks against the
 lab controller, from PowerShell 7.7 on Linux; the offline tests pass on Linux.
 Nothing has run on Windows, and the `windows` CI job has never run. The offline
 tests do not stand for a live run, which is reported separately.

@@ -464,7 +464,6 @@ public sealed partial class GetADAccountAuthorizationGroupCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADAccountAuthorizationGroup is not implemented in SambaAD yet.");
 }
 
 // Get-ADAccountResultantPasswordReplicationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adaccountresultantpasswordreplicationpolicy?view=windowsserver2025-ps
@@ -751,11 +750,15 @@ public sealed partial class GetADComputerCommand : ADGetCmdlet
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADComputer? Identity { get; set; }
 
+    [Parameter(ParameterSetName = "Identity")]
+    public string? Partition { get; set; }
+
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
     protected override ADType Type => ADTypes.Computer;
     protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADComputerServiceAccount: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adcomputerserviceaccount?view=windowsserver2025-ps
@@ -781,7 +784,6 @@ public sealed partial class GetADComputerServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADComputerServiceAccount is not implemented in SambaAD yet.");
 }
 
 // Get-ADDCCloningExcludedApplicationList: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-addccloningexcludedapplicationlist?view=windowsserver2025-ps
@@ -828,7 +830,6 @@ public sealed partial class GetADDefaultDomainPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADDefaultDomainPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // Get-ADDomain: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-addomain?view=windowsserver2025-ps
@@ -854,7 +855,6 @@ public sealed partial class GetADDomainCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADDomain is not implemented in SambaAD yet.");
 }
 
 // Get-ADDomainController: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-addomaincontroller?view=windowsserver2025-ps
@@ -908,7 +908,6 @@ public sealed partial class GetADDomainControllerCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADDomainController is not implemented in SambaAD yet.");
 }
 
 // Get-ADDomainControllerPasswordReplicationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-addomaincontrollerpasswordreplicationpolicy?view=windowsserver2025-ps
@@ -971,11 +970,8 @@ public sealed partial class GetADDomainControllerPasswordReplicationPolicyUsageC
 
 // Get-ADFineGrainedPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adfinegrainedpasswordpolicy?view=windowsserver2025-ps
 [Cmdlet("Get", "ADFineGrainedPasswordPolicy", DefaultParameterSetName = "Filter")]
-public sealed partial class GetADFineGrainedPasswordPolicyCommand : ADCmdlet
+public sealed partial class GetADFineGrainedPasswordPolicyCommand : ADGetCmdlet
 {
-    [Parameter(Mandatory = true, ParameterSetName = "Filter")]
-    public string? Filter { get; set; }
-
     [Parameter()]
     public ADAuthType AuthType { get; set; }
 
@@ -984,38 +980,16 @@ public sealed partial class GetADFineGrainedPasswordPolicyCommand : ADCmdlet
     public PSCredential? Credential { get; set; }
 
     [Parameter()]
-    [Alias("Property")]
-    public string[]? Properties { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int ResultPageSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int? ResultSetSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public string? SearchBase { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public ADSearchScope SearchScope { get; set; }
-
-    [Parameter()]
     public string? Server { get; set; }
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADFineGrainedPasswordPolicy? Identity { get; set; }
 
-    [Parameter(Mandatory = true, ParameterSetName = "LdapFilter")]
-    public string? LDAPFilter { get; set; }
-
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADFineGrainedPasswordPolicy is not implemented in SambaAD yet.");
+    protected override ADType Type => ADTypes.FineGrainedPasswordPolicy;
+    protected override ADEntity? IdentityValue => Identity;
 }
 
 // Get-ADFineGrainedPasswordPolicySubject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adfinegrainedpasswordpolicysubject?view=windowsserver2025-ps
@@ -1038,7 +1012,6 @@ public sealed partial class GetADFineGrainedPasswordPolicySubjectCommand : ADCmd
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADFineGrainedPasswordPolicySubject is not implemented in SambaAD yet.");
 }
 
 // Get-ADForest: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adforest?view=windowsserver2025-ps
@@ -1064,7 +1037,6 @@ public sealed partial class GetADForestCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADForest is not implemented in SambaAD yet.");
 }
 
 // Get-ADGroup: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adgroup?view=windowsserver2025-ps
@@ -1087,11 +1059,15 @@ public sealed partial class GetADGroupCommand : ADGetCmdlet
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADGroup? Identity { get; set; }
 
+    [Parameter(ParameterSetName = "Identity")]
+    public string? Partition { get; set; }
+
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
     protected override ADType Type => ADTypes.Group;
     protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADGroupMember: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adgroupmember?view=windowsserver2025-ps
@@ -1120,7 +1096,6 @@ public sealed partial class GetADGroupMemberCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADGroupMember is not implemented in SambaAD yet.");
 }
 
 // Get-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adobject?view=windowsserver2025-ps
@@ -1143,20 +1118,21 @@ public sealed partial class GetADObjectCommand : ADGetCmdlet
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADObject? Identity { get; set; }
 
+    [Parameter(ParameterSetName = "Identity")]
+    public string? Partition { get; set; }
+
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
     protected override ADType Type => ADTypes.Object;
     protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADOptionalFeature: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adoptionalfeature?view=windowsserver2025-ps
 [Cmdlet("Get", "ADOptionalFeature", DefaultParameterSetName = "Filter")]
-public sealed partial class GetADOptionalFeatureCommand : ADCmdlet
+public sealed partial class GetADOptionalFeatureCommand : ADGetCmdlet
 {
-    [Parameter(Mandatory = true, ParameterSetName = "Filter")]
-    public string? Filter { get; set; }
-
     [Parameter()]
     public ADAuthType AuthType { get; set; }
 
@@ -1165,38 +1141,16 @@ public sealed partial class GetADOptionalFeatureCommand : ADCmdlet
     public PSCredential? Credential { get; set; }
 
     [Parameter()]
-    [Alias("Property")]
-    public string[]? Properties { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int ResultPageSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int? ResultSetSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public string? SearchBase { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public ADSearchScope SearchScope { get; set; }
-
-    [Parameter()]
     public string? Server { get; set; }
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADOptionalFeature? Identity { get; set; }
 
-    [Parameter(Mandatory = true, ParameterSetName = "LdapFilter")]
-    public string? LDAPFilter { get; set; }
-
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADOptionalFeature is not implemented in SambaAD yet.");
+    protected override ADType Type => ADTypes.OptionalFeature;
+    protected override ADEntity? IdentityValue => Identity;
 }
 
 // Get-ADOrganizationalUnit: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adorganizationalunit?view=windowsserver2025-ps
@@ -1216,11 +1170,15 @@ public sealed partial class GetADOrganizationalUnitCommand : ADGetCmdlet
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADOrganizationalUnit? Identity { get; set; }
 
+    [Parameter(ParameterSetName = "Identity")]
+    public string? Partition { get; set; }
+
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
     protected override ADType Type => ADTypes.OrganizationalUnit;
     protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADPrincipalGroupMembership: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adprincipalgroupmembership?view=windowsserver2025-ps
@@ -1252,7 +1210,6 @@ public sealed partial class GetADPrincipalGroupMembershipCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADPrincipalGroupMembership is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationAttributeMetadata: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationattributemetadata?view=windowsserver2025-ps
@@ -1722,37 +1679,14 @@ public sealed partial class GetADRootDSECommand : ADRootDseCmdlet
 
 // Get-ADServiceAccount: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adserviceaccount?view=windowsserver2025-ps
 [Cmdlet("Get", "ADServiceAccount", DefaultParameterSetName = "Filter")]
-public sealed partial class GetADServiceAccountCommand : ADCmdlet
+public sealed partial class GetADServiceAccountCommand : ADGetCmdlet
 {
-    [Parameter(Mandatory = true, ParameterSetName = "Filter")]
-    public string? Filter { get; set; }
-
     [Parameter()]
     public ADAuthType AuthType { get; set; }
 
     [Parameter()]
     [Credential]
     public PSCredential? Credential { get; set; }
-
-    [Parameter()]
-    [Alias("Property")]
-    public string[]? Properties { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int ResultPageSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public int? ResultSetSize { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public string? SearchBase { get; set; }
-
-    [Parameter(ParameterSetName = "Filter")]
-    [Parameter(ParameterSetName = "LdapFilter")]
-    public ADSearchScope SearchScope { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -1763,13 +1697,12 @@ public sealed partial class GetADServiceAccountCommand : ADCmdlet
     [Parameter(ParameterSetName = "Identity")]
     public string? Partition { get; set; }
 
-    [Parameter(Mandatory = true, ParameterSetName = "LdapFilter")]
-    public string? LDAPFilter { get; set; }
-
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADServiceAccount is not implemented in SambaAD yet.");
+    protected override ADType Type => ADTypes.ServiceAccount;
+    protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADTrust: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adtrust?view=windowsserver2025-ps
@@ -1805,7 +1738,6 @@ public sealed partial class GetADTrustCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADTrust is not implemented in SambaAD yet.");
 }
 
 // Get-ADUser: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-aduser?view=windowsserver2025-ps
@@ -1825,11 +1757,15 @@ public sealed partial class GetADUserCommand : ADGetCmdlet
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = "Identity")]
     public ADUser? Identity { get; set; }
 
+    [Parameter(ParameterSetName = "Identity")]
+    public string? Partition { get; set; }
+
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
     protected override ADType Type => ADTypes.User;
     protected override ADEntity? IdentityValue => Identity;
+    protected override string? PartitionValue => Partition;
 }
 
 // Get-ADUserResultantPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-aduserresultantpasswordpolicy?view=windowsserver2025-ps
@@ -1855,7 +1791,6 @@ public sealed partial class GetADUserResultantPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADUserResultantPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // Grant-ADAuthenticationPolicySiloAccess: https://learn.microsoft.com/en-us/powershell/module/activedirectory/grant-adauthenticationpolicysiloaccess?view=windowsserver2025-ps
@@ -4259,7 +4194,6 @@ public sealed partial class SearchADAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Search-ADAccount is not implemented in SambaAD yet.");
 }
 
 // Set-ADAccountAuthenticationPolicySilo: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adaccountauthenticationpolicysilo?view=windowsserver2025-ps

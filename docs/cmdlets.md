@@ -34,18 +34,73 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-Six cmdlets work, all of them reads:
+21 cmdlets work, all of them reads.
 
-| Cmdlet | Returns | Parameter sets | Objects searched |
+The typed reads, with the Identity, Filter and LdapFilter parameter sets:
+
+| Cmdlet | Returns | Objects searched | Default base |
 |---|---|---|---|
-| `Get-ADRootDSE` | the RootDSE | one | the RootDSE |
-| `Get-ADObject` | `ADObject` | Identity, Filter, LdapFilter | every class |
-| `Get-ADUser` | `ADUser` | Identity, Filter, LdapFilter | `(&(objectClass=user)(!(objectClass=computer)))` |
-| `Get-ADComputer` | `ADComputer` | Identity, Filter, LdapFilter | `(objectClass=computer)` |
-| `Get-ADGroup` | `ADGroup` | Identity, Filter, LdapFilter | `(objectClass=group)` |
-| `Get-ADOrganizationalUnit` | `ADOrganizationalUnit` | Identity, Filter, LdapFilter | `(objectClass=organizationalUnit)` |
+| `Get-ADObject` | `ADObject` | every class | the domain |
+| `Get-ADUser` | `ADUser` | `(&(objectClass=user)(!(objectClass=computer)))` | the domain |
+| `Get-ADComputer` | `ADComputer` | computers that are not managed service accounts | the domain |
+| `Get-ADGroup` | `ADGroup` | `(objectClass=group)` | the domain |
+| `Get-ADOrganizationalUnit` | `ADOrganizationalUnit` | `(objectClass=organizationalUnit)` | the domain |
+| `Get-ADServiceAccount` | `ADServiceAccount` | `msDS-GroupManagedServiceAccount` and `msDS-ManagedServiceAccount` | the domain |
+| `Get-ADFineGrainedPasswordPolicy` | `ADFineGrainedPasswordPolicy` | `(objectClass=msDS-PasswordSettings)` | the domain |
+| `Get-ADOptionalFeature` | `ADOptionalFeature` | `(objectClass=msDS-OptionalFeature)` | the configuration partition |
 
-The five `Get-AD*` object cmdlets take:
+The other reads:
+
+| Cmdlet | Returns | Read from |
+|---|---|---|
+| `Get-ADRootDSE` | the RootDSE | the RootDSE |
+| `Get-ADDomain` | `ADDomain` | the domain root, its well-known objects, the cross-references of the partitions container, the role owners, the domain controllers' computer accounts |
+| `Get-ADForest` | `ADForest` | the partitions container and its cross-references, the sites, the NTDS Settings objects that are global catalogs |
+| `Get-ADDomainController` | `ADDomainController` | the server and NTDS Settings objects of the sites, the computer account of each server, the role owners |
+| `Get-ADDefaultDomainPasswordPolicy` | `ADDefaultDomainPasswordPolicy` | the domain root |
+| `Get-ADTrust` | `ADTrust` | the `trustedDomain` objects under `CN=System` |
+| `Get-ADGroupMember` | `ADPrincipal` | `member` of the group, and the accounts whose `primaryGroupID` is the group's RID |
+| `Get-ADPrincipalGroupMembership` | `ADGroup` | `memberOf` of the principal, and its primary group |
+| `Get-ADAccountAuthorizationGroup` | `ADGroup` | `tokenGroups` of the account, each SID looked up in the domain, then the configuration partition |
+| `Get-ADFineGrainedPasswordPolicySubject` | `ADPrincipal` | `msDS-PSOAppliesTo` of the policy |
+| `Get-ADUserResultantPasswordPolicy` | `ADFineGrainedPasswordPolicy` | `msDS-ResultantPSO` of the user; nothing when the domain policy applies |
+| `Get-ADComputerServiceAccount` | `ADServiceAccount` | `msDS-HostServiceAccount` of the computer |
+| `Search-ADAccount` | `ADAccount` | the user, computer and service accounts in the state a switch names |
+
+Details that differ from a plain search:
+
+- `Get-ADDomain -Identity` takes the domain's distinguished name, DNS name,
+  NetBIOS name, GUID or SID. A domain of the forest that the controller does
+  not hold is an `ADIdentityNotFoundException` asking for one of its
+  controllers with `-Server`.
+- `Get-ADDomainController` without `-Identity` returns the controller
+  `-Server` names. `-Identity` takes a name, a host name, the distinguished
+  name of the server, computer or NTDS Settings object, an address, or a GUID.
+  `-Filter` is translated as for the other cmdlets and evaluated on the
+  client against the properties of each controller. `IPv4Address` and
+  `IPv6Address` are resolved on the machine that runs the cmdlet.
+- `Get-ADDomainController -Discover` does not use the locator, which a stock
+  Samba controller does not serve for ADWS: it returns the controller
+  `-Server` names when it matches `-DomainName`, `-SiteName`, `-Writable` and
+  `-Service`, and otherwise raises `ADServerDownException` naming what it
+  lacks. `-NextClosestSite` waives the site.
+- `Get-ADGroupMember -Recursive` returns the members of nested groups in
+  their place, each once, and no group.
+- `Get-ADPrincipalGroupMembership -ResourceContextPartition` searches that
+  partition for groups whose `member` holds the principal.
+  `-ResourceContextServer` is not implemented yet and raises
+  `NotImplementedException`.
+- `Search-ADAccount`: `-AccountExpiring` looks 5 days ahead and
+  `-AccountInactive` 15 days back unless `-TimeSpan` or `-DateTime` is given;
+  an account that never logged on is inactive. `-LockedOut` and
+  `-PasswordExpired` are decided from `msDS-User-Account-Control-Computed`, so
+  the lockout duration and the password age that apply are the controller's.
+  The objects carry `AccountExpirationDate`, `LastLogonDate`, `LockedOut`,
+  `PasswordExpired`, `PasswordNeverExpires` and `UserPrincipalName` besides
+  the principal properties.
+- `ADTrust.IsTreeParent` and `IsTreeRoot` are always `$null` for now.
+
+The eight typed reads take:
 
 | Parameter | Sets | Behaviour |
 |---|---|---|
@@ -57,10 +112,14 @@ The five `Get-AD*` object cmdlets take:
 | `-SearchScope` | Filter, LdapFilter | `Base`, `OneLevel` or `Subtree`; default `Subtree` |
 | `-ResultPageSize` | Filter, LdapFilter | Objects per `Pull`; default 256, and 0 means 256 |
 | `-ResultSetSize` | Filter, LdapFilter | At most this many objects; default no limit |
-| `-Partition` | Identity | The partition an identity is looked up in; default the domain's `defaultNamingContext` |
+| `-Partition` | Identity | Where the Windows cmdlet has it: the partition an identity is looked up in; default the domain's `defaultNamingContext` |
 
-The search reads every page before the cmdlet writes its first object, so
-`-ResultSetSize` bounds a large search and `Select-Object -First` does not.
+Objects are written as each page arrives, so `Select-Object -First` stops a
+large search early, as `-ResultSetSize` does.
+
+A `-Properties` name that is neither a property of the object type nor an
+attribute of the controller's schema stops the cmdlet with an
+`ArgumentException`, as on Windows: `One or more properties are invalid.`
 
 `Get-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`: deleted
 objects are read through the show-deleted control, which the server ignores.
@@ -78,7 +137,7 @@ Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 134 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 119 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
 whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
 yet.` They stop once their parameters are bound, before a server is named or
@@ -514,7 +573,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 
 | Wave | Content | Condition |
 |---|---|---|
-| W1 | The core reads that remain | |
+| W1 | The core reads that remain | Done, except `Get-ADPrincipalGroupMembership -ResourceContextServer` |
 | W2 | The core writes | A server that runs writes as the caller: `hb-sambadws` 1.3.40 runs requests as `SYSTEM`, and the fix is on the ADWS `main` branch |
 | W3 | Policies, service accounts and the domain | |
 | W4 | Topology | |

@@ -36,6 +36,8 @@ public sealed class ADType
     public bool AcceptsAccountName { get; }
     public bool AcceptsSid { get; }
     public string NameAttribute { get; }
+    public string AccountSuffix { get; init; } = "";
+    public ADContainer Container { get; init; } = ADContainer.Domain;
     public IReadOnlyList<PropertyDefinition> Properties { get; }
     private readonly Dictionary<string, PropertyDefinition> byName;
 
@@ -63,6 +65,13 @@ public sealed class ADType
         byName.TryGetValue(name, out var property) ? property : null;
 
     public IEnumerable<PropertyDefinition> Defaults => Properties.Where(p => p.IsDefault);
+}
+
+// The partition where a type's objects live, searched when no base is named.
+public enum ADContainer
+{
+    Domain,
+    Configuration,
 }
 
 // The object types of the module and their properties, the default and the
@@ -99,7 +108,7 @@ public static class ADTypes
         }));
 
     public static readonly ADType Computer = Build("ADComputer", new[] { "ADComputer", "ADAccount", "ADPrincipal", "ADObject" },
-        "computer", "(objectClass=computer)", true, true, "name",
+        "computer", "(&(objectClass=computer)(!(objectClass=msDS-ManagedServiceAccount))(!(objectClass=msDS-GroupManagedServiceAccount)))", true, true, "name",
         AccountProperties().Concat(new[]
         {
             Text("DNSHostName", "dNSHostName", true),
@@ -108,7 +117,7 @@ public static class ADTypes
             Text("OperatingSystemServicePack", "operatingSystemServicePack"), Text("Location", "location"),
             Text("ManagedBy", "managedBy"), Multi("ServicePrincipalNames", "servicePrincipalName", false, e => Strings(e, "servicePrincipalName")),
             Multi("IPv4Address", "dNSHostName", false, e => null),
-        }));
+        }), accountSuffix: "$");
 
     public static readonly ADType User = Build("ADUser", new[] { "ADUser", "ADAccount", "ADPrincipal", "ADObject" },
         "user", "(&(objectClass=user)(!(objectClass=computer)))", true, true, "name",
@@ -128,13 +137,127 @@ public static class ADTypes
             Text("Title", "title"), Text("LogonWorkstations", "userWorkstations"),
         }));
 
-    public static IEnumerable<ADType> All => new[] { Object, OrganizationalUnit, Group, Computer, User };
+    public static readonly ADType ServiceAccount = Build("ADServiceAccount", new[] { "ADServiceAccount", "ADAccount", "ADPrincipal", "ADObject" },
+        "msDS-GroupManagedServiceAccount", "(|(objectClass=msDS-GroupManagedServiceAccount)(objectClass=msDS-ManagedServiceAccount))",
+        true, true, "name",
+        AccountProperties().Concat(new[]
+        {
+            Text("UserPrincipalName", "userPrincipalName", true),
+            Multi("HostComputers", "msDS-HostServiceAccountBL", true, e => Strings(e, "msDS-HostServiceAccountBL")),
+            Text("DNSHostName", "dNSHostName"),
+            Multi("PrincipalsAllowedToRetrieveManagedPassword", "msDS-GroupMSAMembership", false, e => null),
+            Def("ManagedPasswordIntervalInDays", new[] { "msDS-ManagedPasswordInterval" }, false, e => Decoded(e, "msDS-ManagedPasswordInterval")),
+        }), accountSuffix: "$");
+
+    public static readonly ADType FineGrainedPasswordPolicy = Build("ADFineGrainedPasswordPolicy", new[] { "ADFineGrainedPasswordPolicy", "ADObject" },
+        "msDS-PasswordSettings", "(objectClass=msDS-PasswordSettings)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Multi("AppliesTo", "msDS-PSOAppliesTo", true, e => Strings(e, "msDS-PSOAppliesTo")),
+            Def("ComplexityEnabled", new[] { "msDS-PasswordComplexityEnabled" }, true, e => Decoded(e, "msDS-PasswordComplexityEnabled")),
+            Def("LockoutDuration", new[] { "msDS-LockoutDuration" }, true, e => Interval(e, "msDS-LockoutDuration")),
+            Def("LockoutObservationWindow", new[] { "msDS-LockoutObservationWindow" }, true, e => Interval(e, "msDS-LockoutObservationWindow")),
+            Def("LockoutThreshold", new[] { "msDS-LockoutThreshold" }, true, e => Decoded(e, "msDS-LockoutThreshold")),
+            Def("MaxPasswordAge", new[] { "msDS-MaximumPasswordAge" }, true, e => Interval(e, "msDS-MaximumPasswordAge")),
+            Def("MinPasswordAge", new[] { "msDS-MinimumPasswordAge" }, true, e => Interval(e, "msDS-MinimumPasswordAge")),
+            Def("MinPasswordLength", new[] { "msDS-MinimumPasswordLength" }, true, e => Decoded(e, "msDS-MinimumPasswordLength")),
+            Def("PasswordHistoryCount", new[] { "msDS-PasswordHistoryLength" }, true, e => Decoded(e, "msDS-PasswordHistoryLength")),
+            Def("Precedence", new[] { "msDS-PasswordSettingsPrecedence" }, true, e => Decoded(e, "msDS-PasswordSettingsPrecedence")),
+            Def("ReversibleEncryptionEnabled", new[] { "msDS-PasswordReversibleEncryptionEnabled" }, true, e => Decoded(e, "msDS-PasswordReversibleEncryptionEnabled")),
+            Text("Description", "description"), Text("DisplayName", "displayName"),
+        }));
+
+    public static readonly ADType OptionalFeature = Build("ADOptionalFeature", new[] { "ADOptionalFeature", "ADObject" },
+        "msDS-OptionalFeature", "(objectClass=msDS-OptionalFeature)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Multi("EnabledScopes", "msDS-EnabledFeatureBL", true, e => Strings(e, "msDS-EnabledFeatureBL")),
+            Def("FeatureGUID", new[] { "msDS-OptionalFeatureGUID" }, true, e => e.ValuesOf("msDS-OptionalFeatureGUID").FirstOrDefault() is byte[] b && b.Length == 16 ? new Guid(b) : null),
+            Def("FeatureScope", new[] { "msDS-OptionalFeatureFlags" }, true, e => FeatureScope(e)),
+            Def("IsDisableable", new[] { "msDS-OptionalFeatureFlags" }, true, e => int.TryParse(e.FirstString("msDS-OptionalFeatureFlags"), out int f) ? (f & 0x4) != 0 : null),
+            Def("RequiredDomainMode", new[] { "msDS-RequiredDomainBehaviorVersion" }, true, e => DomainMode(e.FirstString("msDS-RequiredDomainBehaviorVersion"))),
+            Def("RequiredForestMode", new[] { "msDS-RequiredForestBehaviorVersion" }, true, e => ForestMode(e.FirstString("msDS-RequiredForestBehaviorVersion"))),
+        }), container: ADContainer.Configuration);
+
+    public static readonly ADType Trust = Build("ADTrust", new[] { "ADTrust", "ADObject" },
+        "trustedDomain", "(objectClass=trustedDomain)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Def("Direction", new[] { "trustDirection" }, true, e => int.TryParse(e.FirstString("trustDirection"), out int d) ? d switch { 1 => "Inbound", 2 => "Outbound", 3 => "BiDirectional", _ => "Disabled" } : null),
+            Def("TrustType", new[] { "trustType" }, true, e => int.TryParse(e.FirstString("trustType"), out int t) ? t switch { 1 => "DownLevel", 2 => "Uplevel", 3 => "MIT", 4 => "DCE", _ => "Unknown" } : null),
+            Def("TrustAttributes", new[] { "trustAttributes" }, true, e => Decoded(e, "trustAttributes")),
+            Def("Target", new[] { "trustPartner" }, true, e => e.FirstString("trustPartner")),
+            Def("Source", new[] { "distinguishedName" }, true, e => ParentDomain(e.DistinguishedName)),
+            Def("ForestTransitive", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x8)),
+            Def("IntraForest", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x20)),
+            Def("DisallowTransivity", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x1)),
+            Def("UplevelOnly", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x2)),
+            Def("SIDFilteringQuarantined", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x4)),
+            Def("SelectiveAuthentication", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x10)),
+            Def("SIDFilteringForestAware", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x40)),
+            Def("TGTDelegation", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x800)),
+            Def("UsesAESKeys", new[] { "msDS-SupportedEncryptionTypes" }, true, e => int.TryParse(e.FirstString("msDS-SupportedEncryptionTypes"), out int k) ? (k & 0x18) != 0 : false),
+            Def("UsesRC4Encryption", new[] { "trustAttributes" }, true, e => TrustFlag(e, 0x80)),
+            Text("TrustedPolicy", "msDS-EgressClaimsTransformationPolicy", true),
+            Text("TrustingPolicy", "msDS-IngressClaimsTransformationPolicy", true),
+            Def("IsTreeParent", new[] { "trustAttributes" }, true, e => null),
+            Def("IsTreeRoot", new[] { "trustAttributes" }, true, e => null),
+        }));
+
+    // Any security principal, as Get-ADGroupMember and the subject cmdlets
+    // return it.
+    public static readonly ADType Principal = Build("ADPrincipal", new[] { "ADPrincipal", "ADObject" },
+        "", "(objectSid=*)", true, true, "name", PrincipalProperties());
+
+    // An account of any kind, with the properties Search-ADAccount shows.
+    public static readonly ADType Account = Build("ADAccount", new[] { "ADAccount", "ADPrincipal", "ADObject" },
+        "user", "(objectClass=user)", true, true, "name",
+        Promote(AccountProperties().Append(Text("UserPrincipalName", "userPrincipalName")),
+                "AccountExpirationDate", "LastLogonDate", "LockedOut", "PasswordExpired", "PasswordNeverExpires",
+                "UserPrincipalName"), accountSuffix: "$");
+
+    // The types built from several reads, whose properties a cmdlet fills itself.
+    public static readonly ADType Domain = Build("ADDomain", new[] { "ADDomain", "ADPartition", "ADObject" },
+        "domainDNS", "(objectClass=domainDNS)", false, false, "name", Array.Empty<PropertyDefinition>());
+
+    public static readonly ADType Forest = Build("ADForest", new[] { "ADForest" },
+        "crossRefContainer", "(objectClass=crossRefContainer)", false, false, "name", Array.Empty<PropertyDefinition>());
+
+    public static readonly ADType DomainController = Build("ADDomainController", new[] { "ADDomainController", "ADDirectoryServer" },
+        "server", "(objectClass=server)", false, false, "name", Array.Empty<PropertyDefinition>());
+
+    public static readonly ADType DefaultDomainPasswordPolicy = Build("ADDefaultDomainPasswordPolicy", new[] { "ADDefaultDomainPasswordPolicy" },
+        "domainDNS", "(objectClass=domainDNS)", false, false, "name", new[]
+        {
+            Def("ComplexityEnabled", new[] { "pwdProperties" }, true, e => int.TryParse(e.FirstString("pwdProperties"), out int p) ? (p & 0x1) != 0 : null),
+            Def("DistinguishedName", new[] { "distinguishedName" }, true, e => e.DistinguishedName),
+            Def("LockoutDuration", new[] { "lockoutDuration" }, true, e => Interval(e, "lockoutDuration")),
+            Def("LockoutObservationWindow", new[] { "lockOutObservationWindow" }, true, e => Interval(e, "lockOutObservationWindow")),
+            Def("LockoutThreshold", new[] { "lockoutThreshold" }, true, e => Decoded(e, "lockoutThreshold")),
+            Def("MaxPasswordAge", new[] { "maxPwdAge" }, true, e => Interval(e, "maxPwdAge")),
+            Def("MinPasswordAge", new[] { "minPwdAge" }, true, e => Interval(e, "minPwdAge")),
+            Def("MinPasswordLength", new[] { "minPwdLength" }, true, e => Decoded(e, "minPwdLength")),
+            Def("objectClass", new[] { "objectClass" }, true, e => e.ValuesOf("objectClass").OfType<string>().ToArray()),
+            Def("objectGuid", new[] { "objectGUID" }, true, e => Decoded(e, "objectGUID")),
+            Def("PasswordHistoryCount", new[] { "pwdHistoryLength" }, true, e => Decoded(e, "pwdHistoryLength")),
+            Def("ReversibleEncryptionEnabled", new[] { "pwdProperties" }, true, e => int.TryParse(e.FirstString("pwdProperties"), out int p) ? (p & 0x10) != 0 : null),
+        });
+
+    public static IEnumerable<ADType> All => new[]
+    {
+        Object, OrganizationalUnit, Group, Computer, User, ServiceAccount, FineGrainedPasswordPolicy, OptionalFeature, Trust,
+    };
 
     private static ADType Build(string name, string[] chain, string objectClass, string filter, bool accountName,
-                                bool sid, string nameAttribute, IEnumerable<PropertyDefinition> properties)
+                                bool sid, string nameAttribute, IEnumerable<PropertyDefinition> properties,
+                                string accountSuffix = "", ADContainer container = ADContainer.Domain)
     {
         var typeNames = chain.Select(t => Ns + t).Concat(chain.Select(t => MsNs + t)).ToArray();
-        return new ADType(name, typeNames, objectClass, filter, accountName, sid, nameAttribute, properties);
+        return new ADType(name, typeNames, objectClass, filter, accountName, sid, nameAttribute, properties)
+        {
+            AccountSuffix = accountSuffix,
+            Container = container,
+        };
     }
 
     private static IEnumerable<PropertyDefinition> ObjectProperties(bool defaults)
@@ -192,6 +315,11 @@ public static class ADTypes
         yield return Text("HomePage", "wWWHomePage");
     }
 
+    // The properties with the names given made part of the default set.
+    private static IEnumerable<PropertyDefinition> Promote(IEnumerable<PropertyDefinition> properties, params string[] names) =>
+        properties.Select(p => names.Contains(p.Name, StringComparer.OrdinalIgnoreCase)
+            ? new PropertyDefinition(p.Name, p.Attributes, true, p.Read) : p);
+
     private static PropertyDefinition Def(string name, string[] attributes, bool isDefault, Func<DirectoryEntry, object?> read) =>
         new(name, attributes, isDefault, read);
 
@@ -235,7 +363,7 @@ public static class ADTypes
         return null;
     }
 
-    private static List<string> GpLinks(string? gpLink)
+    public static List<string> GpLinks(string? gpLink)
     {
         var links = new List<string>();
         if (string.IsNullOrEmpty(gpLink)) return links;
@@ -249,6 +377,46 @@ public static class ADTypes
         }
         return links;
     }
+
+    // A negative 100-nanosecond count, as the password and lockout periods are
+    // stored, as a TimeSpan; the "never" value is TimeSpan.Zero as on Windows.
+    public static object? Interval(DirectoryEntry entry, string attribute)
+    {
+        if (!long.TryParse(entry.FirstString(attribute), out long value)) return null;
+        if (value == long.MinValue) return TimeSpan.Zero;
+        return TimeSpan.FromTicks(Math.Abs(value));
+    }
+
+    private static object? TrustFlag(DirectoryEntry entry, int bit) =>
+        int.TryParse(entry.FirstString("trustAttributes"), out int value) ? (value & bit) != 0 : null;
+
+    private static object? FeatureScope(DirectoryEntry entry)
+    {
+        if (!int.TryParse(entry.FirstString("msDS-OptionalFeatureFlags"), out int flags)) return null;
+        var scopes = new List<ADOptionalFeatureScope>();
+        if ((flags & 0x1) != 0) scopes.Add(ADOptionalFeatureScope.ForestOrConfigurationSet);
+        if ((flags & 0x2) != 0) scopes.Add(ADOptionalFeatureScope.Domain);
+        return scopes.ToArray();
+    }
+
+    // A functional level as the Windows module's mode enumerations name it.
+    public static object? DomainMode(string? level) =>
+        int.TryParse(level, out int value) && Enum.IsDefined(typeof(ADDomainMode), value) ? (ADDomainMode)value : null;
+
+    public static object? ForestMode(string? level) =>
+        int.TryParse(level, out int value) && Enum.IsDefined(typeof(ADForestMode), value) ? (ADForestMode)value : null;
+
+    // The distinguished name of the domain an object lies in: its DC= tail.
+    public static string ParentDomain(string dn)
+    {
+        int index = dn.IndexOf("DC=", StringComparison.OrdinalIgnoreCase);
+        return index >= 0 ? dn.Substring(index) : dn;
+    }
+
+    // A domain's DNS name from its distinguished name.
+    public static string DnsName(string domainDn) =>
+        string.Join(".", domainDn.Split(',').Where(p => p.Trim().StartsWith("DC=", StringComparison.OrdinalIgnoreCase))
+                                       .Select(p => p.Trim().Substring(3)));
 
     // The value of the first RDN of a distinguished name, unescaped enough for
     // a display name.

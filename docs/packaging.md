@@ -493,7 +493,7 @@ What has run outside CI: in a Debian 13 container the package builds, passes
 lintian and its offline tests, and the package, the standalone module and the
 gallery layout install, work and remove as root and as `nobody`;
 `tests/test_install.ps1` passes; and a run of `tests/test_live.ps1` against a lab controller running
-Samba AD and `hb-sambadws` 1.3.40 reported 47 of 47 checks passed.
+Samba AD and `hb-sambadws` 1.3.40 reported 66 of 66 checks passed.
 
 ## lintian
 
@@ -506,9 +506,7 @@ One tag is suppressed by name:
 
 ## Not done yet
 
-- Six cmdlets read the directory: `Get-ADRootDSE`, `Get-ADObject`,
-  `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup` and
-  `Get-ADOrganizationalUnit`. The 134 others that a Samba controller can back
+- 21 cmdlets read the directory; `docs/cmdlets.md` lists them. The 119 others that a Samba controller can back
   are exported with the Windows module's parameters and raise
   `System.NotImplementedException` naming themselves; the 11 it cannot back
   raise `ADNotSupportedException` saying why; `OUT_OF_REACH` in

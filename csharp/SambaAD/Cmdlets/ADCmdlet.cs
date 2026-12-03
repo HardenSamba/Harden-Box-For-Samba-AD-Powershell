@@ -11,7 +11,7 @@ namespace SambaAD.Commands;
 // because a Samba controller is not found through the locator; -Credential
 // and -AuthType; the session to the controller; and the translation of a
 // transport failure into the error a script expects.
-public abstract class ADCmdlet : PSCmdlet
+public abstract partial class ADCmdlet : PSCmdlet
 {
     public const string ServerVariable = "SAMBA_AD_SERVER";
 

@@ -25,17 +25,24 @@ authenticates with the caller's Kerberos ticket.
 
 ## Status
 
-**Six read cmdlets work against a live Samba domain controller through ADWS:**
-`Get-ADRootDSE`, `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup`
-and `Get-ADOrganizationalUnit`. `tests/test_live.ps1` passed 47 of 47 read-only
-checks against a lab controller running Samba AD and `hb-sambadws` 1.3.40.
+**21 read cmdlets work against a live Samba domain controller through ADWS:**
+`Get-ADRootDSE`, `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup`,
+`Get-ADOrganizationalUnit`, `Get-ADServiceAccount`,
+`Get-ADFineGrainedPasswordPolicy`, `Get-ADOptionalFeature`, `Get-ADTrust`,
+`Get-ADDomain`, `Get-ADForest`, `Get-ADDomainController`,
+`Get-ADDefaultDomainPasswordPolicy`, `Get-ADGroupMember`,
+`Get-ADPrincipalGroupMembership`, `Get-ADAccountAuthorizationGroup`,
+`Get-ADFineGrainedPasswordPolicySubject`, `Get-ADUserResultantPasswordPolicy`,
+`Get-ADComputerServiceAccount` and `Search-ADAccount`. `tests/test_live.ps1`
+passed 66 of 66 read-only checks against a lab controller running Samba AD and
+`hb-sambadws` 1.3.40.
 
 **All 151 cmdlets of the Windows module are exported, with its parameters.**
 `tests/test_cmdlet_surface.ps1` compares each one with the inventory taken from
 Microsoft Learn: parameter sets, names, types, mandatory flags, positions,
-pipeline bindings and aliases. Of the 145 that are not implemented:
+pipeline bindings and aliases. Of the 130 that are not implemented:
 
-- 134 can be backed by a Samba controller. They are not implemented yet and
+- 119 can be backed by a Samba controller. They are not implemented yet and
   stop with `System.NotImplementedException`, naming themselves.
 - 11 cannot be backed by a Samba controller. They stop with
   `SambaAD.Management.ADNotSupportedException`, saying why. `OUT_OF_REACH` in
@@ -48,7 +55,7 @@ The rest is planned in waves, in this order:
 
 | Wave | Scope |
 |---|---|
-| W1 | The remaining core reads |
+| W1 | The remaining core reads (done) |
 | W2 | Core writes |
 | W3 | Policies, service accounts and the domain |
 | W4 | Topology |
@@ -64,8 +71,8 @@ What is in this repository today:
 
 | Present | Absent |
 |---|---|
-| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 134 cmdlets, implemented by the waves above |
-| Six read cmdlets: `Get-ADRootDSE`, and five `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
+| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 119 cmdlets, implemented by the waves above |
+| 21 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership and `Search-ADAccount` | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests and a live acceptance test | Any run on Windows |
 | Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module | A published package or gallery entry |
@@ -81,9 +88,13 @@ and returns. Work is tracked in the
 
 `Get-ADRootDSE` returns every attribute the controller's RootDSE publishes.
 `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup` and
-`Get-ADOrganizationalUnit` take the `Identity`, `Filter` and `LDAPFilter`
-parameter sets of the Windows module, with `-Properties`, `-SearchBase`,
-`-SearchScope`, `-ResultPageSize`, `-ResultSetSize` and `-Partition`.
+`Get-ADOrganizationalUnit`, `Get-ADServiceAccount`,
+`Get-ADFineGrainedPasswordPolicy` and `Get-ADOptionalFeature` take the
+`Identity`, `Filter` and `LDAPFilter` parameter sets of the Windows module,
+with `-Properties`, `-SearchBase`, `-SearchScope`, `-ResultPageSize`,
+`-ResultSetSize` and, where Windows has it, `-Partition`. The domain, forest,
+domain controller, trust, membership and account-search cmdlets are described
+in [`docs/cmdlets.md`](docs/cmdlets.md#what-is-implemented).
 
 - **Identity.** A distinguished name is read with a base search. A GUID, a SID,
   or an account name is found by a search of the partition, because the ADWS
@@ -468,7 +479,7 @@ when its output differs from what is committed.
 
 ### The live test
 
-`tests/test_live.ps1` runs 47 read-only checks against a real controller that
+`tests/test_live.ps1` runs 66 read-only checks against a real controller that
 runs samba-adws, with a Kerberos ticket obtained beforehand:
 
 ```bash
@@ -530,7 +541,7 @@ Tracked in
 No check gates a merge: the default branch has no protection, so a green tick
 is not a condition of merging here.
 
-What has been verified, outside CI: the live test passed 47 of 47 against the
+What has been verified, outside CI: the live test passed 66 of 66 against the
 lab controller; in a Debian 13 container the package builds, passes lintian and
 its tests, and installs, works and removes for root and for `nobody`; and the
 installer tests pass. Nothing has run on Windows.
@@ -544,7 +555,7 @@ installer tests pass. Nothing has run on Windows.
 | `csharp/SambaAD/Transport/` | The ADWS client over WCF net.tcp: session, endpoints, faults, `-Server` parsing |
 | `csharp/SambaAD/Data/` | Object types, default property sets, value conversion, the portable SID, exceptions |
 | `csharp/SambaAD/Query/` | Translation of `-Filter` into LDAP |
-| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base, the `Get-AD*` reads, `Get-ADRootDSE` |
+| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base and its reading and topology helpers, the `Get-AD*` reads, `Get-ADRootDSE`, the domain, forest, controller and membership cmdlets |
 | `csharp/SambaAD/Generated/` | Cmdlet classes, types and enumerations written by `generate.py`; never edited by hand |
 | `csharp/codegen/` | `cmdlets.json`, the inventory of the Windows module, and `generate.py` |
 | `csharp/module/SambaAD.psd1` | The module manifest, written by `generate.py` from `SambaAD.psd1.in` |

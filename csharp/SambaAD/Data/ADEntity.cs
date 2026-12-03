@@ -125,6 +125,26 @@ public class ADEntity
         return made;
     }
 
+    // The object of an AD type whose properties a cmdlet computed from several
+    // reads, such as a domain or a domain controller.
+    internal static ADEntity Make(ADType type, string distinguishedName, IEnumerable<KeyValuePair<string, object?>> values,
+                                  string server, Guid? guid = null, SecurityIdentifier? sid = null)
+    {
+        var made = (ADEntity)Activator.CreateInstance(type.ClrType)!;
+        made.IdentityDistinguishedName = distinguishedName;
+        made.IdentityText = distinguishedName;
+        made.IdentityGuid = guid;
+        made.IdentitySid = sid;
+        made.ReadAs = type;
+        made.ReadFrom = server;
+        made.Values = values.ToList();
+        return made;
+    }
+
+    // The value of one property of an object a cmdlet read, or null.
+    internal object? ValueOf(string name) =>
+        Values.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+
     // The PowerShell object for an entity read from the directory: its
     // properties as note properties, sorted without regard to case as the
     // Windows module lists them, the default display limited to them, and the

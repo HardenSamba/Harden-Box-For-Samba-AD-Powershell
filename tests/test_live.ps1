@@ -102,6 +102,33 @@ Assert-Live 'organizational unit' (@(Get-ADOrganizationalUnit -Filter * -Server 
 Assert-Live 'domain root' ((Get-ADObject $domain -Server $Server).ObjectClass -eq 'domainDNS')
 Assert-Live 'configuration object' ((Get-ADObject "CN=Partitions,$($root.configurationNamingContext)" -Server $Server).ObjectClass -eq 'crossRefContainer')
 
+$adDomain = Get-ADDomain -Server $Server
+Assert-Live 'domain' ($adDomain -is [SambaAD.Management.ADDomain] -and $adDomain.DistinguishedName -eq $domain -and
+    $adDomain.DomainSID.Value -match '^S-1-5-21-' -and $adDomain.UsersContainer -like 'CN=Users,*' -and $adDomain.PDCEmulator)
+Assert-Live 'domain by NetBIOS name' ((Get-ADDomain $adDomain.NetBIOSName -Server $Server).DNSRoot -eq $adDomain.DNSRoot)
+$forest = Get-ADForest -Server $Server
+Assert-Live 'forest' ($forest.Domains -contains $adDomain.DNSRoot -and $forest.SchemaMaster -and @($forest.Sites).Count -ge 1)
+$controller = Get-ADDomainController -Server $Server
+Assert-Live 'domain controller' ($controller.HostName -and $controller.Domain -eq $adDomain.DNSRoot -and $controller.NTDSSettingsObjectDN -like 'CN=NTDS Settings,*')
+Assert-Live 'domain controller by name' ((Get-ADDomainController $controller.Name -Server $Server).ServerObjectGuid -eq $controller.ServerObjectGuid)
+Assert-Live 'domain controllers by filter' (@(Get-ADDomainController -Filter "Name -eq '$($controller.Name)'" -Server $Server).Count -eq 1)
+Assert-Live 'domain controller discovery' ((Get-ADDomainController -Discover -Writable -Server $Server).HostName -eq $controller.HostName)
+$policy = Get-ADDefaultDomainPasswordPolicy -Server $Server
+Assert-Live 'default password policy' ($policy.MaxPasswordAge -is [timespan] -and $policy.MinPasswordLength -is [int])
+Assert-Live 'optional features' (@(Get-ADOptionalFeature -Filter * -Server $Server).Name -contains 'Recycle Bin Feature')
+Assert-Live 'trusts read' ($null -eq (Get-ADTrust -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADTrust] }))
+$admins = @(Get-ADGroupMember 'Domain Admins' -Server $Server)
+Assert-Live 'group members' ($admins.Count -ge 1 -and $admins[0] -is [SambaAD.Management.ADPrincipal])
+Assert-Live 'primary group members' (@(Get-ADGroupMember 'Domain Users' -Server $Server).SamAccountName -contains $SamAccountName)
+Assert-Live 'recursive members' (@(Get-ADGroupMember 'Administrators' -Recursive -Server $Server | Where-Object ObjectClass -eq 'group').Count -eq 0)
+$memberships = @(Get-ADPrincipalGroupMembership $SamAccountName -Server $Server)
+Assert-Live 'principal groups' ($memberships.Name -contains 'Domain Users' -and $memberships[0] -is [SambaAD.Management.ADGroup])
+Assert-Live 'authorization groups' (@(Get-ADAccountAuthorizationGroup $SamAccountName -Server $Server).SID.Value -contains "$($adDomain.DomainSID.Value)-513")
+Assert-Live 'search disabled accounts' ((Search-ADAccount -AccountDisabled -Server $Server | Where-Object Enabled) -eq $null)
+Assert-Live 'search users only' ((Search-ADAccount -AccountInactive -UsersOnly -Server $Server | Where-Object ObjectClass -eq 'computer') -eq $null)
+
+Assert-Refused 'missing domain' { Get-ADDomain 'nowhere.invalid' -Server $Server } 'ADIdentityNotFoundException'
+Assert-Refused 'missing group' { Get-ADGroupMember 'no-such-group' -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'missing name' { Get-ADUser 'nobody-here' -Server $Server } 'ADIdentityNotFoundException' "Cannot find an object with identity: 'nobody-here'"
 Assert-Refused 'missing DN' { Get-ADUser "CN=Nobody Here,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'

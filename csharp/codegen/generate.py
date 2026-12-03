@@ -8,7 +8,9 @@ writes csharp/SambaAD/Generated/. Every cmdlet gets exactly the parameter sets,
 names, types, positions, pipeline bindings and aliases listed there, plus
 -Server, which every cmdlet of this module takes. A cmdlet listed in
 IMPLEMENTED derives from the hand-written base class that carries its logic;
-every other one stops with a NotImplemented error naming what is missing.
+one listed in PARTIAL gets its ProcessRecord from a hand-written part of the
+same partial class; every other one stops with a NotImplemented error naming
+what is missing.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ OUT = ROOT.parent / "SambaAD" / "Generated"
 
 # Cmdlet name: (base class, ADTypes field or None, parameters the base declares).
 GET_BASE = ("ADGetCmdlet", ["Filter", "LDAPFilter", "Properties", "ResultPageSize", "ResultSetSize",
-                            "SearchBase", "SearchScope", "Partition"])
+                            "SearchBase", "SearchScope"])
 IMPLEMENTED = {
     "Get-ADUser": ("ADGetCmdlet", "User", GET_BASE[1]),
     "Get-ADComputer": ("ADGetCmdlet", "Computer", GET_BASE[1]),
@@ -31,6 +33,18 @@ IMPLEMENTED = {
     "Get-ADObject": ("ADGetCmdlet", "Object", GET_BASE[1]),
     "Get-ADOrganizationalUnit": ("ADGetCmdlet", "OrganizationalUnit", GET_BASE[1]),
     "Get-ADRootDSE": ("ADRootDseCmdlet", None, ["Properties"]),
+    "Get-ADServiceAccount": ("ADGetCmdlet", "ServiceAccount", GET_BASE[1]),
+    "Get-ADFineGrainedPasswordPolicy": ("ADGetCmdlet", "FineGrainedPasswordPolicy", GET_BASE[1]),
+    "Get-ADOptionalFeature": ("ADGetCmdlet", "OptionalFeature", GET_BASE[1]),
+}
+
+# Cmdlets whose logic a hand-written partial class supplies: the generator
+# declares every parameter and leaves ProcessRecord to that class.
+PARTIAL = {
+    "Get-ADTrust", "Get-ADDomain", "Get-ADForest", "Get-ADDomainController", "Get-ADGroupMember",
+    "Get-ADPrincipalGroupMembership", "Get-ADAccountAuthorizationGroup", "Get-ADFineGrainedPasswordPolicySubject",
+    "Get-ADDefaultDomainPasswordPolicy", "Get-ADUserResultantPasswordPolicy", "Get-ADComputerServiceAccount",
+    "Search-ADAccount",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.
@@ -292,7 +306,9 @@ def cmdlet_class(cmdlet: dict) -> str:
         identity = identity_type(cmdlet)
         lines.append(f"    protected override ADType Type => ADTypes.{implemented[1]};")
         lines.append(f"    protected override ADEntity? IdentityValue => {'Identity' if identity else 'null'};")
-    elif not implemented:
+        if "Partition" in present:
+            lines.append("    protected override string? PartitionValue => Partition;")
+    elif not implemented and cmdlet["name"] not in PARTIAL:
         reason = OUT_OF_REACH.get(cmdlet["name"])
         if reason:
             message = f"{cmdlet['name']} cannot be carried out against a Samba domain controller: {reason}."
