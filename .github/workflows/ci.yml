@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git python3
+          apt-get install -y --no-install-recommends ca-certificates curl python3
           . /etc/os-release
           curl -fsSLo /tmp/packages-microsoft-prod.deb \
             "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb"
@@ -25,9 +25,9 @@ jobs:
       - name: Check the generated code is current
         shell: bash
         run: |
+          cp -r csharp /tmp/committed
           python3 csharp/codegen/generate.py
-          git config --global --add safe.directory "$PWD"
-          git diff --exit-code -- csharp
+          diff -r /tmp/committed csharp
       - name: Build the module
         run: sh tools/build_module.sh
       - name: Compare the cmdlets with the Windows module's

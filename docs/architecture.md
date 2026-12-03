@@ -233,8 +233,8 @@ a cmdlet means writing its logic in a base class or a partial class, listing
 it in `IMPLEMENTED`, and running the generator.
 
 The generated files are committed and never edited by hand. The `module` job
-of `.github/workflows/ci.yml` runs the generator and then
-`git diff --exit-code -- csharp`, so a hand edit or an inventory change without
+of `.github/workflows/ci.yml` copies `csharp/`, runs the generator and compares
+the result with the copy, so a hand edit or an inventory change without
 regeneration fails CI. The same job builds the module and runs
 `tests/test_cmdlet_surface.ps1`, which compares the exported cmdlets with the
 inventory; [cmdlets.md](cmdlets.md#the-parity-rule) says what it checks.
