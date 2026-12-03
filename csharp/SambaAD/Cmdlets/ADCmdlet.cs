@@ -7,13 +7,6 @@ using SambaAD.Transport;
 
 namespace SambaAD.Commands;
 
-// The authentication -AuthType selects, as on Windows.
-public enum ADAuthType
-{
-    Negotiate = 0,
-    Basic = 1,
-}
-
 // What every cmdlet of the module shares: -Server, which every cmdlet takes
 // because a Samba controller is not found through the locator; -Credential
 // and -AuthType; the session to the controller; and the translation of a
@@ -22,16 +15,14 @@ public abstract class ADCmdlet : PSCmdlet
 {
     public const string ServerVariable = "SAMBA_AD_SERVER";
 
-    [Parameter]
-    [ValidateNotNullOrEmpty]
-    public string? Server { get; set; }
+    // -Server, -Credential and -AuthType as each cmdlet declares them: the
+    // generated classes carry the Windows module's own attributes for them,
+    // and add -Server where the Windows cmdlet has none.
+    protected abstract string? ServerParameter { get; }
 
-    [Parameter]
-    [Credential]
-    public PSCredential? Credential { get; set; }
+    protected virtual PSCredential? CredentialParameter => null;
 
-    [Parameter]
-    public ADAuthType AuthType { get; set; } = ADAuthType.Negotiate;
+    protected virtual ADAuthType AuthTypeParameter => ADAuthType.Negotiate;
 
     private DirectoryClient? client;
     private ServerName? server;
@@ -39,7 +30,7 @@ public abstract class ADCmdlet : PSCmdlet
     // The controller asked: -Server, given on the command or through
     // $PSDefaultParameterValues, else the SAMBA_AD_SERVER variable. With
     // neither the cmdlet contacts nothing and stops.
-    protected ServerName TargetServer
+    protected ServerName ControllerName
     {
         get
         {
@@ -47,9 +38,9 @@ public abstract class ADCmdlet : PSCmdlet
             {
                 return server;
             }
-            string? value = string.IsNullOrWhiteSpace(Server)
+            string? value = string.IsNullOrWhiteSpace(ServerParameter)
                 ? Environment.GetEnvironmentVariable(ServerVariable)
-                : Server;
+                : ServerParameter;
             if (string.IsNullOrWhiteSpace(value))
             {
                 ThrowTerminatingError(new ErrorRecord(
@@ -80,16 +71,16 @@ public abstract class ADCmdlet : PSCmdlet
             {
                 return client;
             }
-            if (AuthType == ADAuthType.Basic)
+            if (AuthTypeParameter == ADAuthType.Basic)
             {
                 ThrowTerminatingError(new ErrorRecord(
                     new ADNotSupportedException("-AuthType Basic is not offered by the Web Services of a Samba domain controller; use Negotiate."),
-                    "ActiveDirectoryCmdlet:SambaAD.Management.ADNotSupportedException", ErrorCategory.NotImplemented, AuthType));
+                    "ActiveDirectoryCmdlet:SambaAD.Management.ADNotSupportedException", ErrorCategory.NotImplemented, AuthTypeParameter));
             }
-            NetworkCredential? network = Credential?.GetNetworkCredential();
+            NetworkCredential? network = CredentialParameter?.GetNetworkCredential();
             try
             {
-                client = new DirectoryClient(AdwsSession.For(TargetServer, network));
+                client = new DirectoryClient(AdwsSession.For(ControllerName, network));
             }
             catch (Exception exception) when (exception is CommunicationException or TimeoutException)
             {
@@ -124,8 +115,8 @@ public abstract class ADCmdlet : PSCmdlet
 
     private ADServerDownException ServerDown(Exception exception) =>
         new($"Unable to contact the server. This may be because this server does not exist, it is currently down, " +
-            $"or it does not have the Active Directory Web Services running: '{TargetServer.Host}'. ({Innermost(exception).Message})",
-            TargetServer.Host, exception);
+            $"or it does not have the Active Directory Web Services running: '{ControllerName.Host}'. ({Innermost(exception).Message})",
+            ControllerName.Host, exception);
 
     private static Exception Innermost(Exception exception)
     {
@@ -171,6 +162,17 @@ public abstract class ADCmdlet : PSCmdlet
         };
         return new ErrorRecord(exception, "ActiveDirectoryCmdlet:" + exception.GetType().FullName, category, target);
     }
+
+    // Stops a cmdlet of the Windows module that this module does not carry out
+    // yet, naming it, so a script fails clearly instead of doing nothing.
+    protected void NotYetImplemented(string message) =>
+        ThrowTerminatingError(new ErrorRecord(new NotImplementedException(message),
+            "ActiveDirectoryCmdlet:System.NotImplementedException", ErrorCategory.NotImplemented, null));
+
+    // Stops a cmdlet of the Windows module that no Samba domain controller can
+    // back, saying why.
+    protected void NotSupported(string message) =>
+        ThrowTerminatingError(RecordFor(new ADNotSupportedException(message), null));
 
     // Runs the body of a record, so that every failure of the module reaches
     // the caller as one terminating error record, as the Windows cmdlets stop.

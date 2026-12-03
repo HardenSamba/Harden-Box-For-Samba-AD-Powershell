@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SambaAD.Management;
 
 namespace SambaAD.Data;
 
@@ -28,6 +29,7 @@ public sealed class PropertyDefinition
 public sealed class ADType
 {
     public string Name { get; }
+    public Type ClrType { get; }
     public string[] TypeNames { get; }
     public string ObjectClass { get; }
     public string ClassFilter { get; }
@@ -41,6 +43,8 @@ public sealed class ADType
                   bool acceptsSid, string nameAttribute, IEnumerable<PropertyDefinition> properties)
     {
         Name = name;
+        ClrType = typeof(ADEntity).Assembly.GetType("SambaAD.Management." + name)
+                  ?? throw new InvalidOperationException($"No .NET type for {name}.");
         TypeNames = typeNames;
         ObjectClass = objectClass;
         ClassFilter = classFilter;
@@ -259,19 +263,4 @@ public static class ADTypes
         }
         return dn.Substring(equals + 1, Math.Min(end, dn.Length) - equals - 1).Replace("\\", "");
     }
-}
-
-// The values of GroupCategory, as on Windows.
-public enum ADGroupCategory
-{
-    Distribution = 0,
-    Security = 1,
-}
-
-// The values of GroupScope, as on Windows.
-public enum ADGroupScope
-{
-    DomainLocal = 0,
-    Global = 1,
-    Universal = 2,
 }

@@ -6,57 +6,15 @@ using SambaAD.Management;
 
 namespace SambaAD.Commands;
 
-// Get-ADUser: one user by identity, or the users a filter matches.
-[Cmdlet(VerbsCommon.Get, "ADUser", DefaultParameterSetName = FilterSet)]
-[OutputType("SambaAD.Management.ADUser")]
-public sealed class GetADUserCommand : ADGetCmdlet
+// Get-ADObject reads deleted objects only through the show-deleted control,
+// which the Web Services of the controller do not honour yet.
+public sealed partial class GetADObjectCommand
 {
-    protected override ADType Type => ADTypes.User;
-}
-
-// Get-ADComputer: one computer by identity, or the computers a filter matches.
-[Cmdlet(VerbsCommon.Get, "ADComputer", DefaultParameterSetName = FilterSet)]
-[OutputType("SambaAD.Management.ADComputer")]
-public sealed class GetADComputerCommand : ADGetCmdlet
-{
-    protected override ADType Type => ADTypes.Computer;
-}
-
-// Get-ADGroup: one group by identity, or the groups a filter matches.
-[Cmdlet(VerbsCommon.Get, "ADGroup", DefaultParameterSetName = FilterSet)]
-[OutputType("SambaAD.Management.ADGroup")]
-public sealed class GetADGroupCommand : ADGetCmdlet
-{
-    protected override ADType Type => ADTypes.Group;
-}
-
-// Get-ADOrganizationalUnit: one OU by identity, or the OUs a filter matches.
-[Cmdlet(VerbsCommon.Get, "ADOrganizationalUnit", DefaultParameterSetName = FilterSet)]
-[OutputType("SambaAD.Management.ADOrganizationalUnit")]
-public sealed class GetADOrganizationalUnitCommand : ADGetCmdlet
-{
-    protected override ADType Type => ADTypes.OrganizationalUnit;
-}
-
-// Get-ADObject: any object by distinguished name or GUID, or the objects a
-// filter matches. Deleted objects need a Web Services server that honours the
-// show-deleted control, which this one does not yet.
-[Cmdlet(VerbsCommon.Get, "ADObject", DefaultParameterSetName = FilterSet)]
-[OutputType("SambaAD.Management.ADObject")]
-public sealed class GetADObjectCommand : ADGetCmdlet
-{
-    [Parameter]
-    public SwitchParameter IncludeDeletedObjects { get; set; }
-
-    protected override ADType Type => ADTypes.Object;
-
     protected override void BeginProcessing()
     {
         if (IncludeDeletedObjects)
         {
-            ThrowTerminatingError(RecordFor(new ADNotSupportedException(
-                "-IncludeDeletedObjects needs the show-deleted control, which the Web Services of this domain controller do not honour yet."),
-                IncludeDeletedObjects));
+            NotSupported("-IncludeDeletedObjects needs the show-deleted control, which the Web Services of this domain controller do not honour yet.");
         }
         base.BeginProcessing();
     }
@@ -64,9 +22,7 @@ public sealed class GetADObjectCommand : ADGetCmdlet
 
 // Get-ADRootDSE: the RootDSE of the controller, every attribute it publishes,
 // times and numbers typed as on Windows.
-[Cmdlet(VerbsCommon.Get, "ADRootDSE")]
-[OutputType("SambaAD.Management.ADRootDSE")]
-public sealed class GetADRootDSECommand : ADCmdlet
+public abstract class ADRootDseCmdlet : ADCmdlet
 {
     [Parameter]
     [Alias("Property")]

@@ -26,10 +26,6 @@ public abstract class ADGetCmdlet : ADCmdlet
     [ValidateNotNullOrEmpty]
     public string? LDAPFilter { get; set; }
 
-    [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ParameterSetName = IdentitySet)]
-    [ValidateNotNull]
-    public ADIdentity? Identity { get; set; }
-
     [Parameter]
     [Alias("Property")]
     [ValidateNotNullOrEmpty]
@@ -51,7 +47,7 @@ public abstract class ADGetCmdlet : ADCmdlet
 
     [Parameter(ParameterSetName = FilterSet)]
     [Parameter(ParameterSetName = LdapFilterSet)]
-    public SearchScope SearchScope { get; set; } = SearchScope.Subtree;
+    public ADSearchScope SearchScope { get; set; } = ADSearchScope.Subtree;
 
     [Parameter(ParameterSetName = IdentitySet)]
     [ValidateNotNullOrEmpty]
@@ -60,13 +56,16 @@ public abstract class ADGetCmdlet : ADCmdlet
     // The object type this cmdlet reads.
     protected abstract ADType Type { get; }
 
+    // The -Identity given, which each cmdlet types as the Windows module does.
+    protected abstract ADEntity? IdentityValue { get; }
+
     protected override void ProcessRecord()
     {
-        Guarded(ParameterSetName == IdentitySet ? Identity : (object?)Filter ?? LDAPFilter, () =>
+        Guarded(ParameterSetName == IdentitySet ? IdentityValue : (object?)Filter ?? LDAPFilter, () =>
         {
             if (ParameterSetName == IdentitySet)
             {
-                WriteObject(Resolve(Identity!).ToPSObject());
+                WriteObject(Resolve(IdentityValue!).ToPSObject());
                 return;
             }
             string filter = ParameterSetName == FilterSet ? TranslateFilter(Filter!) : LDAPFilter!.Trim();
@@ -110,7 +109,7 @@ public abstract class ADGetCmdlet : ADCmdlet
         string filter = Type.ClassFilter == "(objectClass=*)" ? ldapFilter : $"(&{Type.ClassFilter}{ldapFilter})";
         int sizeLimit = ResultSetSize ?? 0;
         var attributes = AttributesToFetch();
-        var entries = Directory(c => c.Search(searchBase, SearchScope, filter, attributes, ResultPageSize, sizeLimit).ToList());
+        var entries = Directory(c => c.Search(searchBase, (SearchScope)(int)SearchScope, filter, attributes, ResultPageSize, sizeLimit).ToList());
         foreach (var entry in entries)
         {
             yield return Build(entry);
@@ -120,45 +119,45 @@ public abstract class ADGetCmdlet : ADCmdlet
     private ADEntity Build(DirectoryEntry entry)
     {
         var source = WantsAll ? Directory(c => c.GetWhole(entry.DistinguishedName)) : entry;
-        return ADEntity.From(source, Type, Properties?.Select(p => p.Trim()).ToList() ?? new List<string>(),
-                             WantsAll, TargetServer.Host);
+        return ADEntity.Read(source, Type, Properties?.Select(p => p.Trim()).ToList() ?? new List<string>(),
+                             WantsAll, ControllerName.Host);
     }
 
     // Finds the one object of this type an identity names, in the partition
     // given or the domain, as on Windows: a distinguished name by a base read,
     // a GUID or a SID by a search, and an account name by a search of
     // sAMAccountName where the type has one.
-    protected ADEntity Resolve(ADIdentity identity)
+    protected ADEntity Resolve(ADEntity identity)
     {
         string partition = Partition ?? Directory(c => c.NamingContext("defaultNamingContext"));
         string filter;
         string searchBase = partition;
-        SearchScope scope = SearchScope.Subtree;
-        if (identity.DistinguishedName != null)
+        Transport.SearchScope scope = Transport.SearchScope.Subtree;
+        if (identity.IdentityDistinguishedName != null)
         {
             filter = Type.ClassFilter;
-            searchBase = identity.DistinguishedName;
-            scope = SearchScope.Base;
+            searchBase = identity.IdentityDistinguishedName;
+            scope = Transport.SearchScope.Base;
         }
-        else if (identity.Guid is Guid guid)
+        else if (identity.IdentityGuid is Guid guid)
         {
             filter = $"(&{Type.ClassFilter}(objectGUID={LdapEscape.Bytes(guid.ToByteArray())}))";
         }
-        else if (identity.Sid != null && Type.AcceptsSid)
+        else if (identity.IdentitySid != null && Type.AcceptsSid)
         {
-            filter = $"(&{Type.ClassFilter}(objectSid={identity.Sid.Value}))";
+            filter = $"(&{Type.ClassFilter}(objectSid={identity.IdentitySid.Value}))";
         }
         else if (Type.AcceptsAccountName)
         {
-            string name = LdapEscape.Value(identity.Text);
-            string names = Type == ADTypes.Computer && !identity.Text.EndsWith("$", StringComparison.Ordinal)
+            string name = LdapEscape.Value(identity.IdentityText);
+            string names = Type == ADTypes.Computer && !identity.IdentityText.EndsWith("$", StringComparison.Ordinal)
                 ? $"(|(sAMAccountName={name})(sAMAccountName={name}$))"
                 : $"(sAMAccountName={name})";
             filter = $"(&{Type.ClassFilter}{names})";
         }
         else
         {
-            filter = $"(&{Type.ClassFilter}({Type.NameAttribute}={LdapEscape.Value(identity.Text)}))";
+            filter = $"(&{Type.ClassFilter}({Type.NameAttribute}={LdapEscape.Value(identity.IdentityText)}))";
         }
         List<DirectoryEntry> found;
         try
@@ -171,11 +170,11 @@ public abstract class ADGetCmdlet : ADCmdlet
         }
         if (found.Count == 0)
         {
-            throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{identity.Text}' under: '{partition}'.");
+            throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{identity.IdentityText}' under: '{partition}'.");
         }
         if (found.Count > 1)
         {
-            throw new ADMultipleMatchingIdentitiesException($"Multiple objects were found with identity: '{identity.Text}' under: '{partition}'.");
+            throw new ADMultipleMatchingIdentitiesException($"Multiple objects were found with identity: '{identity.IdentityText}' under: '{partition}'.");
         }
         return Build(found[0]);
     }
