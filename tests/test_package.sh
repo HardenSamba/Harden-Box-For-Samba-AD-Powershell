@@ -77,8 +77,7 @@ check_declared() {
 assert_restored() {
     left=$(added_since "$1")
     [ -z "$left" ] || fail "removal left behind: $left"
-    named=$(find /usr /etc \( -name '*samba-powershell*' -o -name '*samba_powershell*' \
-        -o -name 'samba-ad-backend*' -o -name SambaAD \) -print 2>/dev/null)
+    named=$(find /usr /etc \( -name '*samba-powershell*' -o -name SambaAD \) -print 2>/dev/null)
     [ -z "$named" ] || fail "removal left behind: $named"
 }
 

@@ -42,6 +42,11 @@ foreach ($cmdlet in $inventory.cmdlets) {
         $failures.Add("$($cmdlet.name): no -Server parameter")
         continue
     }
+    foreach ($set in $command.ParameterSets) {
+        if (-not ($set.Parameters | Where-Object { $_.Name -eq 'Server' -or $_.Aliases -contains 'Server' })) {
+            $failures.Add("$($cmdlet.name) [$($set.Name)]: no -Server parameter in this set")
+        }
+    }
     foreach ($expectedSet in $cmdlet.parameterSets) {
         $set = if (@($cmdlet.parameterSets).Count -eq 1) {
             $command.ParameterSets | Select-Object -First 1

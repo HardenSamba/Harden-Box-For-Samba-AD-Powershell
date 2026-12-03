@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl python3
+          apt-get install -y --no-install-recommends ca-certificates curl git python3
           . /etc/os-release
           curl -fsSLo /tmp/packages-microsoft-prod.deb \
             "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb"

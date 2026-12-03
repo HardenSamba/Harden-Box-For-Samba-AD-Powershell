@@ -181,6 +181,14 @@ def header(purpose: str) -> list[str]:
 
 def parameter_block(cmdlet: dict, skip: set[str]) -> list[str]:
     sets = cmdlet["parameterSets"]
+    present = {p["name"] for s in sets for p in s["parameters"]}
+    if "Server" in present:
+        lacking = [s["name"] for s in sets if not any(p["name"] == "Server" for p in s["parameters"])]
+        for name in lacking:
+            for s in sets:
+                if s["name"] == name:
+                    s["parameters"] = s["parameters"] + [{"name": "Server", "type": "String", "mandatory": False,
+                                                          "position": "Named", "pipeline": "False"}]
     order: list[str] = []
     found: dict[str, list[tuple[str, dict]]] = {}
     for parameter_set in sets:
@@ -213,6 +221,9 @@ def parameter_block(cmdlet: dict, skip: set[str]) -> list[str]:
 
 
 ENUM_NAMES: set[str] = set()
+# Cmdlets whose Windows version has -Server in some parameter sets only: the
+# sets that lack it, where this module adds it.
+SERVER_IN_SETS: dict[str, list[str]] = {}
 VALUE_TYPES = {"int", "bool", "TimeSpan", "DateTime", "SwitchParameter", "long", "uint", "Guid"}
 
 
@@ -269,6 +280,10 @@ def cmdlet_class(cmdlet: dict) -> str:
             lines.append("    public string? Server { get; set; }")
             lines.append("")
         lines.append("    protected override string? ServerParameter => Server;")
+        missing = [s["name"] for s in cmdlet["parameterSets"]
+                   if "Server" in present and not any(p["name"] == "Server" for p in s["parameters"])]
+        if missing:
+            SERVER_IN_SETS[class_name(cmdlet["name"])] = missing
     if "Credential" in present:
         lines.append("    protected override PSCredential? CredentialParameter => Credential;")
     if "AuthType" in present:

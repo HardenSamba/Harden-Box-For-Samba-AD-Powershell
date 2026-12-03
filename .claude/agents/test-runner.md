@@ -17,16 +17,20 @@ You run the tests for `samba-powershell` and tell the truth about the result.
 Run in this order and stop at the first level that fails, because a failure
 below makes everything above meaningless.
 
-1. **Contract**: `modulekit validate .`
-2. **Types and unit tests**:
+1. **Contract**: `modulekit validate .`, where modulekit is available.
+2. **Generated code is current**: `python3 csharp/codegen/generate.py`, then
+   `git diff --exit-code -- csharp`.
+3. **Build**: `sh tools/build_module.sh` (the .NET 8 SDK; warnings are errors).
+4. **Offline tests**:
 
-    python -m pytest tests -q
-    mypy --strict src
-    modulekit validate .
+    pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
+    pwsh -NoProfile -File tests/test_filter.ps1
+    pwsh -NoProfile -File tests/test_install.ps1
 
-3. **Package build**, when `debian/` exists: `dpkg-buildpackage -us -uc -b`
-4. **Live checks**, only when a domain is reachable and the operator asked for
-   them. Never run a mutating live test without being told to.
+5. **Package build**: `sh tools/build_deb.sh`
+6. **Live checks**, only when a domain controller running samba-adws is
+   reachable, a Kerberos ticket is held and the operator asked for them:
+   `tests/test_live.ps1`. Never run a mutating live test without being told to.
 
 ## Environment
 

@@ -20,23 +20,18 @@ absence of forbidden provenance markers.
 
 ## 2. The coding standard
 
-    modulekit lint src
-    python -m modulekit.norms tests --require-headers --max-functions 50 --max-classes 5
+    modulekit lint csharp/codegen
 
-Verifies contract section 8: one class and five functions per file, twenty line
+Verifies, on the Python build tools that remain since the module became C#,
+contract section 8: one class and five functions per file, twenty line
 functions, two levels of nesting, one hundred character lines, and a header
 comment above every class and function.
-
-Test files take the second command, not the first. They are exempt from the
-function count, so ``lint src tests`` reports every test module as a violation
-and tells you nothing.
 
 ## If modulekit is not installed
 
     git clone https://github.com/HardenSamba/hardensamba-modulekit /tmp/mk
     PYTHONPATH=/tmp/mk/src python -m modulekit.cli validate .
-    PYTHONPATH=/tmp/mk/src python -m modulekit.cli lint src
-    PYTHONPATH=/tmp/mk/src python -m modulekit.norms tests --require-headers --max-functions 50 --max-classes 5
+    PYTHONPATH=/tmp/mk/src python -m modulekit.cli lint csharp/codegen
 
 ## Reading the output
 

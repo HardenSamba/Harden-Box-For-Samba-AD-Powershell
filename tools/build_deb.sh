@@ -29,7 +29,7 @@ fail() {
 }
 
 command -v dpkg-buildpackage >/dev/null 2>&1 \
-    || fail "dpkg-buildpackage is missing; run: sudo apt install build-essential debhelper dh-python pybuild-plugin-pyproject python3-all python3-setuptools python3-pytest"
+    || fail "dpkg-buildpackage is missing; run: sudo apt install build-essential debhelper dotnet-sdk-8.0, the last from Microsoft's repository, see docs/packaging.md"
 missing=$(dpkg-checkbuilddeps 2>&1) \
     || fail "$missing; run: sudo apt build-dep ./"
 

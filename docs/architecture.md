@@ -2,13 +2,22 @@
 
 ## Constraints
 
-This module runs on a plain Debian domain controller or workstation. Its
-Python backend may not use `pip` at installation or run time, and the
-PowerShell surface is the only language exception allowed by contract 7.5.
-The backend opens no Samba directory handle: it binds to the domain controller's
-LDAP server, TCP 389, as the calling user through that user's Kerberos credential
-cache. It therefore neither imports `python3-samba` nor opens a `SamDB` locally,
-and needs no other service on the controller.
+This module runs on a plain Debian domain controller or workstation. It is a
+compiled PowerShell module, `SambaAD.dll`, written in C# for .NET 8 and loaded
+by PowerShell 7.4 or later. It reaches the directory only through the Active
+Directory Web Services (ADWS) of a domain controller, TCP 9389, which the
+owner's [samba-adws](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS)
+service serves on a Samba controller. `MODULE.yaml` declares that service as a
+`depends` of the controller, not of the machine the cmdlets run on. The module
+opens no Samba database, loads no Samba library, and reads no file of the
+controller.
+
+The machine running the cmdlets needs PowerShell and the system GSSAPI
+library, `libgssapi-krb5-2`, through which .NET obtains Kerberos tickets on
+Linux. Nothing else: no interpreter, no other package from outside Debian, no
+service. `MODULE.yaml` declares C# as the primary language; PowerShell is the
+exception for the tests and the installer, Python for the code generator and
+the package checks, which run at build time only.
 
 PowerShell itself is not in the official Debian stable archive. It remains a
 hard dependency because the module has no useful cmdlet surface without it.
@@ -17,202 +26,279 @@ The conflict between that fact and contracts 7.2 and 11.3 is tracked in
 That question stays open, and this repository publishes its own archive meanwhile;
 it does not silently weaken the relationship to `Recommends`.
 
-The backend reads through `python3-ldap`, a Debian stable package, imported only
-when a command reaches the network. LDAP, SASL and Kerberos stay in that library
-and the system libraries under it; `ldap_session.py` opens the session and
-`ldap_directory.py` adapts it to the `DirectoryClient` protocol the rest of the
-backend reads through.
+The caller's identity is the Kerberos ticket in their credential cache,
+`KRB5CCNAME` or the default one. The module takes no password on the command
+line, in a variable or in a file; `-Credential` is the one exception, and it
+is untested (see [cmdlets.md](cmdlets.md#-authtype-and--credential)).
 
-The session binds with SASL GSSAPI and requires a security strength of 56, which
-means encrypted: the strength is read back after the bind, and a session weaker
-than that is refused rather than continuing in clear, whatever an `ldaprc` file
-asked for. Referrals are not chased, since following one would bind to a server
-the caller did not name. The Kerberos service is `ldap/<name>`; the LDAP library
-leaves the name as given, and `krb5.conf` decides whether Kerberos canonicalizes
-it. Binding as the caller means the directory applies that principal's
-ACLs to every read, attribute by attribute. No live allow/deny test of that has
-been recorded yet, and write cmdlets remain blocked until it has.
+## Why a compiled module over the WCF client
 
-LDAP answers everything in bytes, and whether a value is text cannot be told by
-trying to decode it: the binary SID of `S-1-5-32-544` is valid UTF-8. One schema
-search per session lists the attributes whose syntax is binary (`2.5.5.10`,
-`2.5.5.15`, `2.5.5.17`), so an extended schema decodes correctly too. Searches
-use the simple paged results control, RFC 2696, and stop at the limit they were
-given. Values of an attribute a Windows controller truncates with `;range=` are
-not followed; Samba does not truncate them.
+PowerShell 7 ships the client half of Windows Communication Foundation,
+including `System.ServiceModel.NetTcp`, the `net.tcp` transport that ADWS
+speaks. The module uses that client directly:
 
-## Chosen process boundary
+- **No runtime dependency.** The module compiles against the reference
+  packages of PowerShell 7.4 (`System.Management.Automation` 7.4.0) and of WCF
+  6.2 (`System.ServiceModel.NetTcp` and `System.ServiceModel.Primitives`
+  6.2.0), with `ExcludeAssets="runtime"`, and ships none of them: the `pwsh`
+  that loads the module provides them. The module folder is `SambaAD.psd1`,
+  `SambaAD.dll` and `LICENSE`. Only PowerShell 7.7 on Linux has run it, whose
+  `System.ServiceModel.NetTcp` is assembly version 10.0; that 7.4 to 7.6 load
+  it as well follows from the manifest's minimum and has not been tried.
+- **The same protocol stack as Microsoft's module.** The Windows
+  `ActiveDirectory` module talks to ADWS over `net.tcp`, SOAP 1.2 and
+  WS-Addressing 1.0, with Windows (Negotiate) stream security. This module
+  uses the same stack and builds its messages from the same published
+  specifications, so samba-adws serves both with one implementation, and a
+  difference in behaviour can be traced to a message rather than to a second
+  protocol. Its messages have not been compared with the Windows module's on
+  the wire.
+- **Typed objects and parameters.** The cmdlets are .NET classes with the
+  parameter types of the Windows module (`-Identity` is an `ADUser`, `-SearchScope`
+  an `ADSearchScope`), and they return instances of the module's object types.
+  PowerShell's parameter binder does the conversions, as it does for the
+  Windows module.
+- **One session per server.** The assembly stays loaded for the life of the
+  `pwsh` process, so the connection one cmdlet opens serves the next ones: a
+  script of a hundred reads pays the TCP connection and the Kerberos exchange
+  once. See [Session pooling](#session-pooling).
 
-Each cmdlet starts `samba-ad-backend request`, writes one versioned JSON object
-to standard input and reads one JSON response from standard output. The
-process inherits `KRB5CCNAME`, so the network identity is always the calling
-user. Standard output is protocol-only; diagnostics belong on standard error.
-No password is accepted in an argument, environment variable or JSON field.
+## Layers
 
-The required process prototype initially put the request in a command-line
-argument. The production bridge moves it to standard input because process
-arguments are observable by other local tooling and have platform-dependent
-size limits. That change does not alter the process lifetime being measured or
-the JSON response, while it keeps identities and future write values out of
-the process list.
+| Layer | Path | Role |
+|---|---|---|
+| Generated cmdlets | `csharp/SambaAD/Generated/` | One class per cmdlet of the Windows module, its parameters, the enumerations and the object types, written by the generator |
+| Cmdlet bases | `csharp/SambaAD/Cmdlets/` | What the cmdlets do: `-Server`, the session, the error translation, the `Get-AD*` logic |
+| Transport | `csharp/SambaAD/Transport/` | The ADWS session over WCF `net.tcp`, the operations, the faults, the `-Server` value |
+| Data | `csharp/SambaAD/Data/` | Entries as ADWS sends them, value decoding, the object types and their properties, the exceptions, the SID type |
+| Query | `csharp/SambaAD/Query/` | The `-Filter` translation into LDAP, and LDAP filter escaping |
 
-The initial version deliberately chooses one process per invocation. It has a
-measurable interpreter-start cost, but it has no daemon lifecycle, shared-user
-state, stale socket or credential-cache ambiguity. A single backend invocation
-holds one LDAP connection for all of its exchanges. A read costs the bind, a
-RootDSE read, the schema search for binary attributes and the read itself, about
-70 ms against a controller on the same host; an account-name identity or named
-properties add one search each. The decision can be revisited only with
-measurements and without changing the JSON envelopes.
+### Cmdlets
 
-The rejected prototype is a process resident for the PowerShell session,
-speaking the same request-response JSON over a Unix-domain socket beneath the
-caller's runtime directory. It is faster after startup, but needs ownership,
-cleanup, crash recovery and per-user lifetime rules. Sharing such a process
-between users is forbidden because it would share the wrong Kerberos identity.
+`Generated/Cmdlets.cs` holds one `public sealed partial class
+<Verb><Noun>Command` per cmdlet, in the namespace `SambaAD.Commands`. Each
+declares the parameters of the Windows cmdlet with the Windows module's
+attributes, including its own `-Server`, `-Credential` and `-AuthType`, and
+derives from one of the hand-written bases:
 
-## JSON protocol
+- `ADCmdlet`, the root: resolves the controller from `-Server` or its
+  fallbacks, opens the session on first use, refuses `-AuthType Basic`, turns
+  transport failures and SOAP faults into the module's exceptions, and gives
+  every failure the error identifier shape of the Windows module. The 145
+  cmdlets not implemented yet derive from it directly and stop in
+  `ProcessRecord`, either with `NotImplementedException` or with
+  `ADNotSupportedException`.
+- `ADGetCmdlet`, for `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`,
+  `Get-ADGroup` and `Get-ADOrganizationalUnit`: the Identity, Filter and
+  LdapFilter parameter sets, `-Properties`, `-SearchBase`, `-SearchScope`,
+  `-ResultPageSize`, `-ResultSetSize` and `-Partition`, identity resolution and
+  the building of the returned objects. A generated subclass adds only its
+  object type, its typed `-Identity` and the common `-Server`, `-Credential`
+  and `-AuthType`.
+- `ADRootDseCmdlet`, for `Get-ADRootDSE`.
 
-Protocol version 1 accepts one request:
+The classes are `partial` so that hand-written code can add to one cmdlet
+without editing generated code: `GetCmdlets.cs` gives `GetADObjectCommand` its
+refusal of `-IncludeDeletedObjects`.
 
-```json
-{
-  "version": 1,
-  "operation": "get_ad_user",
-  "parameters": {
-    "identity": "CN=Alice,DC=example,DC=com",
-    "server": "dc1.example.com",
-    "properties": ["mail"]
-  }
-}
-```
+### Transport
 
-A successful response separates the PowerShell type name from its properties,
-abridged here, and names the properties whose values are times:
+`AdwsSession` is one connection to the Web Services of one controller. It
+builds a `NetTcpBinding` with `SecurityMode.Transport` and the `Windows` client
+credential type, which negotiates Kerberos through GSSAPI with the caller's
+ticket for the service principal `host/<server>`. The binding's protection
+level is left at its default, `EncryptAndSign`. Messages are SOAP 1.2 with
+WS-Addressing 1.0, received up to 256 MiB. The session opens one duplex
+session channel per endpoint under
+`net.tcp://<server>:9389/ActiveDirectoryWebServices/Windows/`, on first use.
 
-```json
-{
-  "version": 1,
-  "ok": true,
-  "result": {
-    "type": "SambaAD.User",
-    "properties": {
-      "DistinguishedName": "CN=Alice,DC=example,DC=com",
-      "Name": "Alice",
-      "whenCreated": "2024-02-29T12:00:00+00:00"
-    },
-    "datetimes": ["whenCreated"]
-  }
-}
-```
+Every request carries the `ad:instance` header, `ldap:<port>`, which selects
+the directory instance as the Windows module does: `ldap:389` for the domain,
+`ldap:3268` for the global catalog. A `Get` also carries
+`ad:objectReferenceProperty`, the object it reads.
 
-Times travel as ISO 8601 text because JSON has no time type; `datetimes` is what
-lets PowerShell turn exactly those into `DateTime` and leave any other text as
-text. A reader of version 1 that ignores the field still gets every value.
+The operations used today:
 
-Failures use a JSON envelope on standard output even when the process exits
-non-zero:
+| Operation | Endpoint | Used for |
+|---|---|---|
+| WS-Transfer `Get`, reference `11111111-1111-1111-1111-111111111111` | `Resource` | `Get-ADRootDSE`, and the default naming context a `Get-AD*` reads when no `-SearchBase` or `-Partition` is given |
+| WS-Transfer `Get`, reference a distinguished name, no selection | `Resource` | `-Properties *`: the whole object, one `Get` per object returned |
+| WS-Enumeration `Enumerate`, `LdapQuery` dialect | `Enumeration` | Every search, identity resolution included |
+| WS-Enumeration `Pull`, `MaxElements` the page size | `Enumeration` | Paging through a search |
+| WS-Enumeration `Release` | `Enumeration` | Ending a search that reached `-ResultSetSize` before its last page |
 
-```json
-{
-  "version": 1,
-  "ok": false,
-  "error": {
-    "message": "Cannot find an object with identity 'alice'.",
-    "error_id": "SambaAD.ObjectNotFound",
-    "category": "ObjectNotFound",
-    "target": "alice"
-  }
-}
-```
+An `Enumerate` carries an `adlq:LdapQuery` with the LDAP `Filter`, the
+`BaseObject` and the `Scope`, spelled `Base`, `OneLevel` or `Subtree`, and an
+`ad:Selection` in the `XPath-Level-1` dialect whose `SelectionProperty`
+entries are `ad:distinguishedName` and `addata:<attribute>` for each attribute
+the cmdlet needs, as MS-WSDS 3.1.4.1 spells them. The namespaces and action
+URIs are those of MS-ADDM, MS-WSDS, MS-WSTIM and MS-ADCAP, in `Adws.cs`. The
+`Put`, `Create` and `Delete` actions and the `ResourceFactory`,
+`AccountManagement` and `TopologyManagement` endpoints are declared there for
+the write cmdlets and are not used yet.
 
-PowerShell converts that envelope into an `ErrorRecord`. The `error_id` becomes
-the first part of the `FullyQualifiedErrorId`, which PowerShell completes with
-the cmdlet's name, as in `SambaAD.ObjectNotFound,Get-ADUser`; `category` maps to
-`ErrorCategory`, and `target` becomes `TargetObject`. Python tracebacks are never part of the public channel.
+`DirectoryClient` asks the directory questions over a session: the RootDSE,
+read once per cmdlet invocation and kept for its naming contexts; one object
+read whole; and a paged search. `ADGetCmdlet` collects every page of a search
+before it writes the first object, so `-ResultSetSize` is what bounds the work
+of a large search, not `Select-Object -First`.
 
-Both halves pin the channel to UTF-8 rather than inheriting it. The backend
-reconfigures its protocol streams strictly, and its standard error so that no
-character can make a traceback fail, and the PowerShell bridge sets the three
-standard-stream encodings, so a directory value survives a caller locale such
-as `LC_ALL=C`. Without that pin an accented value crosses the boundary
-corrupted, or a valid request degrades into an untyped failure. Request bytes
-that do not decode raise the same typed `SambaAD.InvalidRequest` error as
-malformed JSON.
+A SOAP fault becomes an `AdwsFaultException` carrying the fault code and
+subcode, the reason text, and the directory error details of MS-WSDS (LDAP
+result code, short and extended error) when the server sends them.
+[cmdlets.md](cmdlets.md#errors) says how those become the module's exceptions.
 
-Objects become `PSCustomObject` instances whose first `PSTypeName` is the
-response `type`, and whose `ToString()` is the distinguished name.
-`powershell/SambaAD/SambaAD.Format.ps1xml` supplies the default table view, so
-`Get-Member` sees properties rather than a JSON string. Which properties an
-object carries, and how each value is converted, is decided in
-[cmdlets.md](cmdlets.md).
+`ServerName` parses a `-Server` value: a host name or an IPv4 address,
+optionally `:port`. The port selects the instance; the ADWS port is 9389, or
+the value of the environment variable `SAMBAAD_ADWS_PORT`.
 
-A backend that cannot be started, or that answers outside the protocol, is
-reported the same way as any other failure: a non-terminating `ErrorRecord`,
-`SambaAD.BackendUnavailable` or `SambaAD.ProtocolError`. The bridge returns that
-record rather than throwing it, because an exception caught on the way would
-still be appended to the caller's `-ErrorVariable` beside the record. For the
-same reason it checks what it can before acting — that the calling user can
-execute the backend, asked through `test -x`; that the envelope parses, as a
-hashtable, into every field the cmdlets read, with names an object can hold —
-and writes the request through a task rather than a call that throws, so a
-backend that exits before reading it is judged by its answer and its standard
-error. What it cannot check beforehand, a script whose interpreter is gone,
-still leaves PowerShell's own record of the failed start.
+### Data
 
-## Transport measurements
+`DirectoryEntry` and `DirectoryAttribute` hold an object as ADWS sent it:
+attributes in the `addata` namespace keyed by LDAP display name without regard
+to case, each with the syntax the server names in its `LdapSyntax` attribute
+and its values as text, or as bytes when the value is typed `base64Binary`; the
+synthetic `ad:` values (distinguished name, object reference, parent, RDN) are
+kept apart. `ValueCodec` decodes values by that syntax. `ADTypes` describes the
+implemented object types: their LDAP class filter, the identity forms they
+accept, and their properties with the attributes behind each and whether it is
+in the default set. `ADEntity` is the root of the object types, both an
+identity a caller gives and an object a cmdlet returns. `SecurityIdentifier`
+is a portable SID type, since .NET's exists only on Windows. `Exceptions.cs`
+holds the module's exceptions. [cmdlets.md](cmdlets.md) describes the values,
+objects and errors a caller sees.
 
-`benchmarks/transport.ps1` measures a real `Get-ADUser` call through the
-PowerShell module and a resident Python Unix-socket prototype, without
-directory or network work. The measured process is the shipped backend
-entry point, with only python-ldap replaced by the offline stub, so the
-interpreter start being timed includes the real package import rather than
-that of a bare fixture script. Run this exact command in a clean `debian:stable`
-environment after adding the PowerShell runtime described above:
+### Query
 
-```powershell
-pwsh -NoProfile -File benchmarks/transport.ps1 `
-  -PythonPath (Get-Command python3).Source
-```
+`FilterTranslator` parses the `-Filter` language and writes an RFC 4515 LDAP
+filter; `FilterTerms` maps the property names of one object type to the
+attributes behind them and writes values as the attribute stores them;
+`LdapEscape` escapes values. The translation runs on the client before
+anything is sent. Identity resolution is in `ADGetCmdlet.Resolve`, and the
+classification of an identity string in the `ADEntity` constructors.
 
-It measures the first request including Python startup and 100 sequential
-`Get-ADUser` calls, each with a fresh backend. The socket row measures startup,
-connection and its first exchange, followed by 100 warm exchanges over one
-session-owned connection. `benchmarks/transport.py` preserves the required
-argument-based process prototype as a lower-level reproducibility check. The
-Debian measurements will be recorded here
-from the CI run before this ticket is closed; host measurements are not
-substituted for the acceptance environment.
+## Session pooling
 
-| Transport | First call including startup | 100 sequential calls |
-|---|---:|---:|
-| Process per invocation | pending Debian CI | pending Debian CI |
-| Resident Unix socket | pending Debian CI | pending Debian CI |
+Sessions live in a process-wide pool keyed by host, ADWS port and instance,
+compared without regard to case. The first cmdlet to name a controller opens
+its session; every later cmdlet of the same `pwsh` process that names the same
+controller, port and instance reuses it. Within a session, each endpoint's
+channel is opened on first use and kept. Calls on one session are serialised
+by a lock.
+
+A call whose channel was found closed is retried once on a new channel. A
+communication failure or a timeout during an exchange removes the session from
+the pool and disposes of it, and the cmdlet reports `ADServerDownException`;
+the next cmdlet connects again. Opening a channel, sending a request and
+receiving its answer are each bounded by two minutes.
+
+`-Credential` gives a session of its own, outside the pool.
+
+Kerberos authenticates a channel when it opens. A channel kept open keeps the
+identity it opened with: obtaining another principal's ticket in the same
+`pwsh` process does not change the identity of a controller already
+connected to until that channel is reopened. This follows from the design and
+has not been tested; start a new `pwsh` to change identity.
+
+## Code generation
+
+`csharp/codegen/cmdlets.json` is the inventory of the 151 cmdlets of
+Microsoft's `ActiveDirectory` module, taken from Microsoft Learn
+(`view=windowsserver2025-ps`), with its source, date and method recorded at
+its top: for each cmdlet its parameter sets and, in each set, every parameter
+with its type, mandatory flag, position, pipeline binding, aliases and accepted
+values, plus whether the cmdlet supports `-WhatIf` and `-Confirm`.
+
+`python3 csharp/codegen/generate.py` reads it and writes:
+
+| Output | Content |
+|---|---|
+| `csharp/SambaAD/Generated/Cmdlets.cs` | The 151 cmdlet classes |
+| `csharp/SambaAD/Generated/Enums.cs` | The 19 enumerations the parameters use, numbered as the Windows module numbers them where the generator records it |
+| `csharp/SambaAD/Generated/Types.cs` | The 40 object types, in the hierarchy of `about_ActiveDirectory_ObjectModel` |
+| `csharp/SambaAD/Generated/CmdletNames.txt` | The cmdlet names |
+| `csharp/module/SambaAD.psd1` | The manifest, from `SambaAD.psd1.in`, with the 151 names in `CmdletsToExport` |
+
+The generator's own tables decide the rest. `IMPLEMENTED` names the cmdlets
+that derive from a hand-written base and the parameters that base declares;
+`OUT_OF_REACH` names the cmdlets no Samba controller can back, with the reason
+each one's error gives. Every other cmdlet stops with `NotImplementedException`.
+A cmdlet whose Windows counterpart has no `-Server` gets one; `Sync-ADObject`
+keeps its `-Destination`, whose alias is `Server` on Windows too. A cmdlet
+that has `-Server` in some of its sets only gets it in the others too:
+`Get-ADDomainController` in its `DiscoverByService` set
+([cmdlets.md](cmdlets.md#-server)).
+Implementing
+a cmdlet means writing its logic in a base class or a partial class, listing
+it in `IMPLEMENTED`, and running the generator.
+
+The generated files are committed and never edited by hand. The `module` job
+of `.github/workflows/ci.yml` runs the generator and then
+`git diff --exit-code -- csharp`, so a hand edit or an inventory change without
+regeneration fails CI. The same job builds the module and runs
+`tests/test_cmdlet_surface.ps1`, which compares the exported cmdlets with the
+inventory; [cmdlets.md](cmdlets.md#the-parity-rule) says what it checks.
+
+## Server facts that constrain the module
+
+Found against the installed `hb-sambadws` 1.3.40 on the lab controller:
+
+| Fact | Consequence here |
+|---|---|
+| A stock Samba controller does not advertise ADWS through the domain controller locator; the owner has a patch, not part of Samba | Every cmdlet takes `-Server`, and no cmdlet looks for a controller on its own |
+| The server finds an object only by its distinguished name | A GUID, SID or account-name identity costs a search of the partition before the object is read |
+| The search `Scope` must be spelled `Base`, `OneLevel` or `Subtree` | The scope is sent by name; another spelling made the server search the whole subtree |
+| Controls such as show-deleted and the security descriptor flags are ignored | `Get-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`; the Recycle Bin cmdlets need server work |
+| Faults carry no LDAP error code | The code is read from the fault text when it is there, as in `(32, 'No such Base DN: ...')`; otherwise `ADException.ErrorCode` is 0 |
+| Requests run as `SYSTEM` | Reads ignore attribute ACLs ([ADWS issue #17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)): a caller can read attributes the directory would hide from their own account, and the client cannot correct that. The ADWS `main` branch fixes it for writes, which the write cmdlets will need |
+| Authentication is Negotiate/Kerberos only | `-AuthType Basic` raises `ADNotSupportedException` |
 
 ## Repository layout
 
 | Path | Role |
 |---|---|
-| `powershell/SambaAD/SambaAD.psd1` | Module manifest and explicit exports |
-| `powershell/SambaAD/SambaAD.psm1` | Public cmdlets and private process bridge |
-| `powershell/SambaAD/SambaAD.Format.ps1xml` | Default typed-object formatting |
-| `src/samba_powershell/` | Typed backend protocol, dispatch and LDAP adapter |
-| `tests/` | Offline Python and PowerShell boundary tests |
-| `tests/test_composition.ps1` | The module driving the real backend, python-ldap stubbed |
-| `tests/test_live.ps1` | The module, the backend and python-ldap against a real domain |
-| `benchmarks/transport.ps1` | PowerShell-to-Python acceptance measurements |
-| `benchmarks/transport.py` | Lower-level transport reproducibility check |
+| `csharp/SambaAD/SambaAD.csproj` | The module's project: `net8.0`, reference packages only, warnings as errors |
+| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet bases |
+| `csharp/SambaAD/Transport/` | ADWS over WCF `net.tcp` |
+| `csharp/SambaAD/Data/` | Entries, values, object types, exceptions, SIDs |
+| `csharp/SambaAD/Query/` | `-Filter` translation |
+| `csharp/SambaAD/Generated/` | Generator output, committed |
+| `csharp/codegen/cmdlets.json` | The inventory of the Windows module's cmdlets |
+| `csharp/codegen/generate.py` | The generator |
+| `csharp/module/SambaAD.psd1.in` | The manifest template; `SambaAD.psd1` is generated from it |
+| `tools/build_module.sh` | Builds the module into `build/module/SambaAD` |
+| `tools/build_deb.sh` | Builds the Debian package into `dist/` |
+| `tools/build_gallery_module.sh` | Stages the module for the PowerShell Gallery |
+| `Install-SambaAD.ps1` | Installs the built module as one standalone folder, and removes it |
+| `debian/` | Debian packaging |
+| `tests/test_cmdlet_surface.ps1` | The cmdlet surface against the inventory, offline |
+| `tests/test_filter.ps1` | The `-Filter` translation, offline |
+| `tests/test_install.ps1` | The installer, unprivileged |
+| `tests/test_live.ps1` | The module against a real controller, read-only |
+| `tests/test_package.sh`, `tests/package/` | The package, on a disposable system |
+| `tests/test_gallery.ps1` | Publication to and installation from a throwaway repository |
+| `.github/workflows/ci.yml` | The `module`, `windows` and `package` jobs |
+| `.github/workflows/release.yml` | Publishing a tagged version |
 
-On a lab workstation with a Kerberos ticket and `python3-ldap` installed, the
-end-to-end check from a checkout is:
+## Building and trying it from a checkout
 
-```powershell
-$env:SAMBA_AD_SERVER = 'dc1.example.com'
-$env:PSModulePath = (Join-Path $PWD 'powershell') + `
-  [IO.Path]::PathSeparator + $env:PSModulePath
-Import-Module SambaAD
-Get-ADUser alice | Get-Member
+`tools/build_module.sh` needs the .NET 8 SDK, package `dotnet-sdk-8.0` from
+Microsoft's APT repository, and access to nuget.org on the first build for the
+reference packages. [packaging.md](packaging.md) says how to install both. On a
+machine with a Kerberos ticket for the domain:
+
+```bash
+sh tools/build_module.sh
+pwsh -NoProfile
 ```
 
-The offline test substitutes only the LDAP library boundary. A live run must be
-reported separately and is not implied by passing unit tests.
+```powershell
+Import-Module ./build/module/SambaAD/SambaAD.psd1
+$PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'
+Get-ADUser Administrator | Get-Member
+```
+
+What has run: `tests/test_live.ps1` passes its 47 read-only checks against the
+lab controller, from PowerShell 7.7 on Linux; the offline tests pass on Linux.
+Nothing has run on Windows, and the `windows` CI job has never run. The offline
+tests do not stand for a live run, which is reported separately.

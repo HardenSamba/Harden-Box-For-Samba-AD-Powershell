@@ -4,7 +4,7 @@
 # that the installer is idempotent, installs from a staged folder, keeps a
 # working module when the new one does not import, refuses what it must not
 # replace or cannot name safely, installs for one user, and removes what it
-# installed. It also checks how the module finds its interpreter. It runs
+# installed. It runs
 # unprivileged wherever PowerShell is, and is written for Windows as
 # for Linux; the cases that need a POSIX file system or a redirected home are
 # skipped on Windows.
@@ -119,7 +119,7 @@ function Assert-Works {
 $check = @'
 param([string]$Module)
 $ErrorActionPreference = 'Stop'
-Remove-Item Env:SAMBA_POWERSHELL_BACKEND, Env:SAMBA_AD_SERVER -ErrorAction Ignore
+Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
 Import-Module (Join-Path $Module 'SambaAD.psd1')
 $loaded = Get-Module SambaAD
 if ($loaded.ModuleBase -ne $Module) { throw "Imported from $($loaded.ModuleBase)" }
@@ -186,11 +186,11 @@ try {
     }
 
     # The installer leaves the caller's environment as it found it.
-    $names = 'SAMBA_POWERSHELL_BACKEND', 'PSExecutionPolicyPreference', 'SAMBAAD_ASSEMBLED_MANIFEST'
+    $names = 'PSExecutionPolicyPreference', 'SAMBAAD_ASSEMBLED_MANIFEST'
     $kept = Invoke-Script ("`$null = & '$installer' -Destination '$first'; " +
         "('$($names -join "','")' | ForEach-Object { Test-Path -LiteralPath `"Env:`$_`" }) -join ' '") `
-        -Environment @{ SAMBA_POWERSHELL_BACKEND = $null; PSExecutionPolicyPreference = $null }
-    if ($kept.ExitCode -ne 0 -or $kept.Output.Trim() -notmatch 'False False False$') {
+        -Environment @{ PSExecutionPolicyPreference = $null }
+    if ($kept.ExitCode -ne 0 -or $kept.Output.Trim() -notmatch 'False False$') {
         throw "The installer left environment variables behind: $($kept.Output)"
     }
 

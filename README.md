@@ -1,6 +1,6 @@
 # Harden Box for Samba AD
 
-> PowerShell on Linux for Samba Active Directory administration.
+> The Active Directory cmdlets of the Windows module, on Linux, for Samba AD.
 
 The PowerShell module is named **Harden Box for Samba AD** and is imported as
 `SambaAD`: `Import-Module SambaAD`. The Debian package and the ecosystem
@@ -12,75 +12,122 @@ from Windows already knows a different vocabulary: `Get-ADUser`, `New-ADGroup`,
 `Set-ADAccountPassword`. Those cmdlets do not exist outside Windows, so a
 Windows machine ends up wired into workflows that otherwise have no reason to
 need one, and years of existing administration scripts cannot be reused. This
-module aims to close that gap: the familiar cmdlet surface, running on Debian,
-speaking to a Samba domain controller.
+module aims to close that gap: the cmdlets of Microsoft's `ActiveDirectory`
+module, with the same names and parameters, running on Debian, speaking to a
+Samba domain controller.
+
+It is a compiled binary PowerShell module, `SambaAD.dll`, written in C# for
+.NET 8. Like the Windows module, it talks to the Active Directory Web Services
+(ADWS) of the domain controller, on TCP 9389. On a Samba controller that service
+is [samba-adws](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS).
+The module uses the WCF net.tcp client that PowerShell 7 ships, and
+authenticates with the caller's Kerberos ticket.
 
 ## Status
 
-**Read cmdlets working against a live domain.** `Get-ADUser`, `Get-ADComputer`,
-`Get-ADGroup` and `Get-ADObject` read a Samba domain directly over LDAP,
-encrypted and authenticated with the caller's Kerberos ticket. They need nothing
-on the domain controller but Samba: CI proves that against a freshly provisioned
-domain with no other service installed. CI installs them from a throwaway signed
-archive, from a throwaway gallery feed and through `install.sh`. The public archive
-and the gallery entry go live with the first release. The write cmdlets are not
-done.
+**Six read cmdlets work against a live Samba domain controller through ADWS:**
+`Get-ADRootDSE`, `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup`
+and `Get-ADOrganizationalUnit`. `tests/test_live.ps1` passed 47 of 47 read-only
+checks against a lab controller running Samba AD and `hb-sambadws` 1.3.40.
 
-What is actually in this repository today:
+**All 151 cmdlets of the Windows module are exported, with its parameters.**
+`tests/test_cmdlet_surface.ps1` compares each one with the inventory taken from
+Microsoft Learn: parameter sets, names, types, mandatory flags, positions,
+pipeline bindings and aliases. Of the 145 that are not implemented:
+
+- 134 can be backed by a Samba controller. They are not implemented yet and
+  stop with `System.NotImplementedException`, naming themselves.
+- 11 cannot be backed by a Samba controller. They stop with
+  `SambaAD.Management.ADNotSupportedException`, saying why. `OUT_OF_REACH` in
+  `csharp/codegen/generate.py` lists them: domain controller cloning, the
+  service account cmdlets that act on the local Windows computer's LSA, the
+  delegated managed service account migration cmdlets, and
+  `Show-ADAuthenticationPolicyExpression`, which opens a Windows dialog box.
+
+The rest is planned in waves, in this order:
+
+| Wave | Scope |
+|---|---|
+| W1 | The remaining core reads |
+| W2 | Core writes |
+| W3 | Policies, service accounts and the domain |
+| W4 | Topology |
+| W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos |
+| W6 | The Recycle Bin, which needs work on the server |
+| W7 | Replication state, which needs data from Samba and the server |
+
+Samba AD 4.22 has the schema for authentication policies and silos, claim
+types, resource properties and central access policy objects; W5 is supported
+work, not out of reach.
+
+What is in this repository today:
 
 | Present | Absent |
 |---|---|
-| A typed Python backend and JSON envelope | The write cmdlet surface |
-| A `SambaAD` PowerShell module with four read cmdlets | `-Filter`, `-LDAPFilter`, `-SearchBase` and paging |
-| Identity by distinguished name, GUID, SID or account name | A package published to the ecosystem archive |
-| Offline Python and PowerShell tests, and a live acceptance harness | Any contract or coding standard check in CI |
-| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `install.sh` for a system without the archive; `Install-SambaAD.ps1` for a standalone module on Linux or Windows | A configuration file, or code that reads one |
-| A CI workflow on plain Debian: `mypy --strict`, pytest, the PowerShell tests, and the package built, linted, installed and purged | |
-| `MODULE.yaml`, declaring the intended surface | |
+| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 134 cmdlets, implemented by the waves above |
+| Six read cmdlets: `Get-ADRootDSE`, and five `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
+| `-Filter` translated to LDAP on the client | The `AD:` drive |
+| Offline PowerShell tests, an installer test, package tests and a live acceptance test | Any run on Windows |
+| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module | A published package or gallery entry |
+| A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
+| `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
 
-The module is split between a PowerShell cmdlet surface and a Python backend,
-and the two halves talk across a process boundary. `docs/architecture.md`
-records how they talk and what that costs; `docs/cmdlets.md` records what each
-cmdlet accepts and returns.
-
-Work is tracked in the
-[issue tracker](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell/issues), in this
-order: architecture decision, read cmdlets, write cmdlets, installable module
-with tab completion.
+[`docs/architecture.md`](docs/architecture.md) records how the module talks to
+the server, and [`docs/cmdlets.md`](docs/cmdlets.md) what each cmdlet accepts
+and returns. Work is tracked in the
+[issue tracker](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell/issues).
 
 ## What it does
 
-Four read cmdlets exist today. `Get-ADUser`, `Get-ADComputer` and `Get-ADGroup`
-take an identity as a distinguished name, a GUID, a SID or an account name;
-`Get-ADObject` takes a distinguished name, a GUID or a SID, as on Windows. Each
-returns a typed object carrying the default properties the Windows module
-returns, every one present even when unset. `-Properties` adds attributes,
-typed by the schema; `-Properties *` returns every attribute the directory
-gives for the whole object. Objects
-pipe into the next cmdlet by their `DistinguishedName`, and failures are
-`ErrorRecord`s with stable `SambaAD.*` identifiers.
+`Get-ADRootDSE` returns every attribute the controller's RootDSE publishes.
+`Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup` and
+`Get-ADOrganizationalUnit` take the `Identity`, `Filter` and `LDAPFilter`
+parameter sets of the Windows module, with `-Properties`, `-SearchBase`,
+`-SearchScope`, `-ResultPageSize`, `-ResultSetSize` and `-Partition`.
 
-The completed module will provide:
+- **Identity.** A distinguished name is read with a base search. A GUID, a SID,
+  or an account name is found by a search of the partition, because the ADWS
+  server finds objects by distinguished name only. A computer is found with or
+  without the trailing `$` of its account name. An identity that matches nothing
+  is a terminating error with the Windows wording: `Cannot find an object with
+  identity: 'x' under: 'DC=...'.`
+- **Filter.** `-Filter` is translated into an LDAP filter on the client:
+  `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`, `-like`, `-notlike`, `-approx`,
+  `-band`, `-bor` and `-recursivematch`; `-and`, `-or`, `-not` and parentheses;
+  `$null`, `$true` and `$false`; `$variable` and `$variable.Property` from the
+  caller's scope; Windows property names mapped to attributes; `Enabled`,
+  `PasswordNeverExpires` and the other account flags, and `GroupScope` and
+  `GroupCategory`, as bit tests; and `*` for every object.
+- **Properties.** `-Properties` takes Windows property names, LDAP attribute
+  names, or `*`. Each type returns the default property set the Windows module
+  returns.
+- **Objects.** Results are instances of `SambaAD.Management.ADUser`,
+  `ADComputer` and the other types of the hierarchy in
+  `about_ActiveDirectory_ObjectModel`. Their type names also list
+  `Microsoft.ActiveDirectory.Management.<Type>`, so a script or a format that
+  checks the type by name works. They carry `PropertyNames`, `PropertyCount`,
+  `AddedProperties` and the other members of the Windows types, and their text
+  form is the distinguished name. SIDs are
+  `SambaAD.Management.SecurityIdentifier`, with `Value`, `AccountDomainSid`,
+  `BinaryLength` and `GetBinaryForm`, because .NET's own type exists only on
+  Windows. Times are local `DateTime` values. Extended properties such as
+  `PasswordLastSet` are computed from the FILETIME attributes.
+- **Errors.** Failures raise the exceptions of the Windows module, in the
+  `SambaAD.Management` namespace: `ADException`, `ADIdentityNotFoundException`,
+  `ADMultipleMatchingIdentitiesException`, `ADServerDownException`,
+  `ADAccessDeniedException` and `ADNotSupportedException`. The
+  `FullyQualifiedErrorId` has the Windows shape,
+  `ActiveDirectoryCmdlet:<exception full name>,<cmdlet class>`. The exception
+  and the wording follow the Windows module only for the cases
+  `tests/test_live.ps1` covers; no failure has been compared with a run of the
+  Windows module.
 
-- **Read cmdlets.** `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup`,
-  `Get-ADObject`, `Get-ADDomain` and the surrounding query surface. These cover
-  most day-to-day use. Returned objects will carry the properties existing
-  scripts expect, and filtering and paging will work on directories large enough
-  that returning everything is not an option.
-- **Write cmdlets.** Creating, modifying and removing objects, and setting
-  passwords. Confirmation prompts and `-WhatIf` will behave the way a PowerShell
-  user expects rather than approximately. Directory errors will surface as
-  messages an operator can act on, not as a stack trace from the transport
-  layer.
-- **A Python backend.** The logic lives in Python, per the ecosystem contract.
-  Only the cmdlet surface is PowerShell, a language exception declared in
-  `MODULE.yaml` for the plain reason that a PowerShell module cannot be written
-  in Python.
-- **Shell integration and tab completion**, so the module is usable
-  interactively and not only from scripts.
+`Get-ADObject -IncludeDeletedObjects` stops with `ADNotSupportedException`: the
+server ignores the show-deleted control.
 
-What it will **not** do is reimplement LDAP, SASL or Kerberos. Those come from
-`python3-ldap` and the system libraries.
+What the module will **not** do is reimplement Kerberos or the ADWS server.
+Kerberos comes from the system libraries through .NET, and the server is
+samba-adws.
 
 ## Why it exists
 
@@ -109,39 +156,44 @@ routine reason to keep a Windows box in the room.
 
 ## Requirements
 
-Taken from `MODULE.yaml`, which is the authoritative declaration.
+Taken from `MODULE.yaml`, which is the authoritative declaration, and
+`debian/control`.
 
 | Requirement | Value | Why |
 |---|---|---|
-| Operating system | Debian, plain | The module must install and run without the HardenSamba image |
-| Python | 3.11 or later | Declared in `pyproject.toml`; the ecosystem targets the version in Debian stable |
+| Operating system | Debian, plain | The module must install and run without the HardenSamba image; only Debian 13 has been tried |
+| PowerShell | 7.4 or later, package `powershell` | The minimum the manifest declares; only PowerShell 7.7 on Linux has run the module |
+| Kerberos | `libgssapi-krb5-2`; `krb5-user` recommended, for `kinit` | Kerberos from .NET on Linux, and a ticket to authenticate with |
 | Samba AD domain | Required | The module administers a directory; it has nothing to do without one |
-| Module dependencies | None | The cmdlets read the directory over LDAP, which every Samba domain controller serves |
-| Debian packages | `powershell` | The cmdlet surface is a PowerShell module and needs a PowerShell host |
-| | `python3-ldap`, `libsasl2-modules-gssapi-mit` | LDAP, and Kerberos authentication over it |
+| Module dependencies | `samba-adws`, on the domain controller | The cmdlets speak ADWS on TCP 9389, which samba-adws serves; the machine running the cmdlets needs nothing of it |
+| Build | The .NET 8 SDK, package `dotnet-sdk-8.0`, and nuget.org on the first build | Building only; nothing of the SDK is installed with the module |
+
+The module compiles against the reference assemblies of PowerShell 7.4 and of
+WCF 6.2 and ships neither: the `pwsh` that loads it provides them.
 
 **Installs on:** domain controller or workstation. It is a client-side tool, so
 a workstation is the usual place. Installing it on the controller is supported,
 for administering the machine you are logged into.
 
-One note on that dependency list: `powershell` is not in Debian stable. The
-package depends on it all the same and the documented source is Microsoft's APT repository;
-[`docs/packaging.md`](docs/packaging.md) gives the commands and the reasoning,
-and whether that satisfies contract rule 7.2 is open in
+`powershell` and `dotnet-sdk-8.0` are not in Debian stable. The package depends
+on `powershell` all the same, and the documented source of both is Microsoft's
+APT repository; [`docs/packaging.md`](docs/packaging.md) gives the commands and
+the reasoning. Whether that satisfies contract rule 7.2 is open in
 [hardensamba-modulekit#6](https://github.com/HardenSamba/hardensamba-modulekit/issues/6).
 
 ## Installation
 
 [`docs/packaging.md`](docs/packaging.md) covers every way in full, and compares
-them.
+them. Use one per system: the package, the standalone module or the gallery's.
 
 ### The package
 
 **Not published yet:** the archive goes live with the first release, which needs
-the owner's signing key. Until then use `install.sh` or a package built by hand.
+the owner's signing key. Until then use a package built by hand or
+`Install-SambaAD.ps1`.
 
-With PowerShell available as [`docs/packaging.md`](docs/packaging.md) describes,
-add the signed archive once, then install:
+With PowerShell's repository added as [`docs/packaging.md`](docs/packaging.md)
+describes, add the signed archive once, then install:
 
 ```bash
 curl -fsSL https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell/hardensamba-samba-powershell.gpg \
@@ -152,9 +204,16 @@ sudo apt update
 sudo apt install samba-powershell
 ```
 
-A new `pwsh` finds the cmdlets, with `Import-Module SambaAD` or without it. `sudo
-apt purge samba-powershell` removes everything it installed. `kinit` comes from
-`krb5-user`, which the package recommends; [`docs/packaging.md`](docs/packaging.md#first-use) covers first use.
+The package, `samba-powershell` 0.3.0-1, is `Architecture: all`. It depends on
+`powershell (>= 7.4)` and `libgssapi-krb5-2`, and recommends `krb5-user`. It
+installs `SambaAD.dll` and `SambaAD.psd1` under
+`/usr/share/samba-powershell/Modules/SambaAD`, and its `postinst` links
+`/usr/local/share/powershell/Modules/SambaAD` to that folder, so a new `pwsh`
+finds the cmdlets, with `Import-Module SambaAD` or without it. That link is a
+deliberate exception to Debian Policy 9.1.2, recorded in
+[`docs/packaging.md`](docs/packaging.md). `postrm` removes it, and `sudo apt
+purge samba-powershell` removes everything the package installed.
+[`docs/packaging.md`](docs/packaging.md#first-use) covers first use.
 
 ### The PowerShell Gallery
 
@@ -166,177 +225,157 @@ Install-Module SambaAD
 Import-Module SambaAD
 ```
 
-The module holds its own backend, but a gallery cannot install a Debian package,
-so `python3-ldap`, `libsasl2-modules-gssapi-mit` and `krb5-user` must be there
-first; a cmdlet names the first two when they are not. Use the package or the gallery on one system, not both.
+A gallery cannot install a Debian package, so `libgssapi-krb5-2` and
+`krb5-user` must be installed first. `tools/build_gallery_module.sh` stages the
+folder the gallery ships: `SambaAD.psd1`, `SambaAD.dll` and `LICENSE`.
 
 ### The standalone module, on Linux or Windows
 
 `Install-SambaAD.ps1` installs the module as one standalone folder, `SambaAD`,
-holding the cmdlets and their backend, for every user of the machine. It runs
-under PowerShell 7.4 or later, and contacts no server: no domain controller,
-ADWS service or Kerberos ticket is needed to install.
+holding `SambaAD.psd1` and `SambaAD.dll`. It runs under PowerShell 7.4 or later,
+and contacts no server: no domain controller, ADWS service or Kerberos ticket is
+needed to install. It installs the module `tools/build_module.sh` left in
+`build/module/SambaAD`, so build it first, or a staged folder given with
+`-Source`:
 
 ```powershell
-sudo pwsh ./Install-SambaAD.ps1               # every user; on Windows, an elevated pwsh
-pwsh ./Install-SambaAD.ps1 -Scope CurrentUser # the calling user only
+sh tools/build_module.sh                       # once, in the checkout
+sudo pwsh ./Install-SambaAD.ps1                # every user; on Windows, an elevated pwsh
+pwsh ./Install-SambaAD.ps1 -Scope CurrentUser  # the calling user only
 pwsh ./Install-SambaAD.ps1 -Destination ./dist # stage dist/SambaAD to deploy by hand
+sudo pwsh ./Install-SambaAD.ps1 -Source ./dist/SambaAD
 sudo pwsh ./Install-SambaAD.ps1 -Uninstall
 ```
 
-The staged `dist/SambaAD` folder is the whole module: copied by root to
-`/usr/local/share/powershell/Modules/` on Debian and left readable by everyone,
-it is found by every `pwsh` with `Import-Module SambaAD`. On the machine it is
-deployed to, `sudo pwsh ./Install-SambaAD.ps1 -Source ./SambaAD` does exactly
-that, with the script copied beside the folder. The cmdlets need Python 3.11 or
-later with python-ldap at run time; the installer warns when they are missing
-and installs all the same. A module that does not import never replaces one
-that does.
+The staged `dist/SambaAD` folder is the whole module. With the script copied
+beside it, it is all another machine needs, and that machine needs no .NET SDK.
+The installer assembles the module beside its final place, imports it in a
+fresh `pwsh`, and only then gives it the module's name, so a module that fails
+to install or does not import never replaces one that does. It refuses to
+replace what is not its own, such as the package's link or a module that
+`Install-Module` installed.
 
-Nothing has been run on Windows yet. A CI job is set up to run the installer's
-own tests there, which install, import and remove the module; treat Windows as
-untested until that job has passed. The files are not signed, so the execution
-policy must let local scripts run, and a downloaded copy must be unblocked
-first. Reading a directory from Windows needs a Python with python-ldap and
-Kerberos SASL, which has not been tried.
+Nothing has been run on Windows yet. The `windows` CI job is set up to build the
+module and run the cmdlet surface and installer tests there; it has never run,
+so treat Windows as untested until it has passed. The files are not signed, so
+the execution policy must let local scripts run, and a downloaded copy must be
+unblocked first. Reading a directory from Windows has not been tried.
 [`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the details.
 
-### Building the package
-
-`sh tools/build_deb.sh` builds `dist/samba-powershell_<version>_all.deb` from a
-checkout, without root and without leaving anything else in it;
-`sudo apt install ./dist/samba-powershell_*_all.deb` installs it.
-
-### Without the archive
-
-`install.sh` installs the same module and backend under `/usr/local`, for a
-system that cannot reach a package archive, and removes them again:
+### Building
 
 ```bash
-sudo sh install.sh
-sudo sh install.sh --uninstall
+sh tools/build_module.sh    # leaves build/module/SambaAD: SambaAD.psd1, SambaAD.dll, LICENSE
+sh tools/build_deb.sh       # leaves dist/samba-powershell_<version>_all.deb
 ```
 
-### Straight from a checkout
-
-The backend also runs from a checkout with no installation at all:
-
-```bash
-PYTHONPATH=src python3 -m samba_powershell.cli status
-```
+`tools/build_module.sh` needs the .NET 8 SDK, and nuget.org the first time, for
+the reference packages it compiles against. `tools/build_deb.sh` builds the
+package from a checkout, without root and without leaving anything else in it;
+the build runs `tests/test_cmdlet_surface.ps1` and `tests/test_filter.ps1` when
+`pwsh` is installed, unless `DEB_BUILD_OPTIONS=nocheck` is set. `sudo apt install
+./dist/samba-powershell_*_all.deb` installs the result.
 
 ## Usage
 
-### Backend status
+With a Kerberos ticket for the calling user, obtained before starting `pwsh`:
 
-```console
-$ PYTHONPATH=src python3 -m samba_powershell.cli status
-samba-ad-backend: ready
+```bash
+kinit administrator@EXAMPLE.COM
+pwsh
 ```
-
-This is a local startup check only. It deliberately performs no network or
-directory work; `Get-ADUser` exercises the request path described below.
-
-```console
-$ PYTHONPATH=src python3 -m samba_powershell.cli --help
-usage: samba-ad-backend [-h] [--version] {request,status} ...
-
-PowerShell backend for Samba Active Directory administration.
-
-positional arguments:
-  {request,status}
-    request         read one JSON request from standard input
-    status          report whether the backend can start
-
-options:
-  -h, --help  show this help message and exit
-  --version   show program's version number and exit
-```
-
-`Import-Module` remains a PowerShell command. The installed Python executable
-is deliberately named `samba-ad-backend` and is an internal process boundary,
-not an imitation shell command.
-
-### Reading the directory
-
-With `samba-ad-backend` on `PATH`, `python3-ldap` installed and a Kerberos ticket
-for the calling user (`kinit`), from a checkout:
 
 ```powershell
-$env:PSModulePath = (Join-Path $PWD 'powershell') + `
-  [IO.Path]::PathSeparator + $env:PSModulePath
-$env:SAMBA_AD_SERVER = 'dc1.example.com'
+Get-ADRootDSE -Server dc1.example.com
+Get-ADUser jdoe -Server dc1.example.com
+Get-ADUser 'CN=Jane Doe,OU=Staff,DC=example,DC=com' -Properties mail, memberOf -Server dc1.example.com
+Get-ADComputer PC01 -Server dc1.example.com
+Get-ADGroup 'Domain Admins' -Properties member -Server dc1.example.com
+Get-ADOrganizationalUnit -Filter * -Server dc1.example.com
+```
 
-Get-ADUser jdoe
-Get-ADUser 'CN=Jane Doe,OU=Staff,DC=example,DC=com' -Properties mail, memberOf
-Get-ADComputer PC01
-Get-ADGroup 'Domain Admins' -Properties member
+To name the controller once for the session:
+
+```powershell
+$PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'
+
+Get-ADUser -Filter 'Enabled -eq $true' -Properties PasswordLastSet
+Get-ADUser -Filter "SamAccountName -like 'j*'" -SearchBase 'OU=Staff,DC=example,DC=com'
+Get-ADUser -LDAPFilter '(mail=*@example.com)' -ResultPageSize 100
+Get-ADGroup -Filter 'GroupScope -eq "Universal"'
+Get-ADGroup 'S-1-5-32-544'
+Get-ADObject -Filter * -SearchBase 'DC=example,DC=com' -SearchScope OneLevel
 Get-ADObject 'OU=Staff,DC=example,DC=com' -Properties *
 Get-ADUser jdoe | Get-ADObject -Properties whenChanged
 ```
 
+Every other cmdlet is exported with its parameters and stops with an error
+naming itself, so a script that reaches one fails clearly instead of doing
+nothing.
+
+### -Server is required
+
 Every cmdlet takes `-Server`, and the module never looks for a controller by
-itself: a stock Samba controller does not announce itself to the locator the
-Windows cmdlets rely on, so the controller is always named, on the command, once
-for the session with `$PSDefaultParameterValues['*-AD*:Server']`, or in
-`SAMBA_AD_SERVER`. They take the controller's DNS host name: Kerberos
-authenticates `ldap/<name>`, and an IP address or an alias usually has no such
+itself. A stock Samba controller does not advertise ADWS through the domain
+controller locator the Windows cmdlets rely on; the owner has a patch to Samba
+for that, which stock Samba does not include. The cmdlet takes the controller
+from, in order:
+
+1. `-Server` on the command;
+2. `$PSDefaultParameterValues['*-AD*:Server']`;
+3. the environment variable `SAMBA_AD_SERVER`.
+
+With none of them it stops with the terminating error
+`ActiveDirectoryCmdlet:SambaAD.ServerRequired` and contacts nothing.
+
+Where the Windows cmdlet has no `-Server`, this module adds it, a documented
+deviation from the Windows surface. `Sync-ADObject` keeps `-Server` as the alias
+of `-Destination` that it already is on Windows. Where the Windows cmdlet has
+`-Server` in some parameter sets only, as `Get-ADDomainController`, which lacks
+it with `-Discover`, this module adds it to the others.
+
+As on Windows, `-Server host:port` selects the directory instance, not the ADWS
+port: 389, the default, is the domain, and 3268 the global catalog; the live
+test exercises only the default. The ADWS
+port is 9389; the environment variable `SAMBAAD_ADWS_PORT` names another one.
+Give the controller's DNS host name: the service principal asked for is `host/`
+followed by that name, and an address or an alias usually has no such
 principal.
 
-For an offline checkout proof that creates its own temporary backend wrapper
-and module path, run `pwsh -NoProfile -File tests/test_powershell.ps1
--PythonPath "$(command -v python3)"` from Bash.
+### Authentication and access
 
-Filters, paging and the write surface belong to the next tickets. Their target
-syntax is:
+The cmdlets authenticate with Negotiate, which uses the caller's Kerberos ticket
+here. `-AuthType Basic` stops with `ADNotSupportedException`, because the
+server offers Negotiate and Kerberos only. `-Credential` is handed to WCF as a
+Windows credential; it has not been tested.
 
-```powershell
-Get-ADUser -Filter 'Name -like "j*"' -Properties mail,memberOf
-Get-ADGroupMember -Identity 'Domain Admins' -Recursive
+What a cmdlet may read is decided by the server, not by the module, and the
+server observed here does not yet enforce it as LDAP would. Against the
+samba-adws release tried, `hb-sambadws` 1.3.40:
 
-New-ADUser -Name 'Jane Doe' -SamAccountName jdoe -Path 'OU=Staff,DC=example,DC=com'
-Set-ADUser -Identity jdoe -Department Engineering
-Set-ADAccountPassword -Identity jdoe -Reset
-Remove-ADUser -Identity jdoe -WhatIf
-```
+- requests run as SYSTEM: reads ignore attribute access controls, so a ticket
+  can read attributes the directory would refuse that user over LDAP
+  ([samba-adws#17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17));
+  the main branch of samba-adws fixes this for writes;
+- the search scope must be spelled `Base`, `OneLevel` or `Subtree`;
+- controls such as show-deleted and the security descriptor flags are ignored;
+- faults carry no error code; the module reads the LDAP result code from the
+  fault's text when the text holds one.
 
-Authentication uses the caller's existing Kerberos ticket cache. The module
-carries no permission model of its own: it binds to LDAP as the caller, so the
-directory applies that principal's ACLs to every read. The session is encrypted,
-and a bind that cannot reach that protection fails rather than continuing in
-clear. No write surface is considered safe or complete until it has a live
-allow/deny proof.
+No write surface is considered safe or complete until it has a live allow and
+deny proof.
 
 ## Configuration
 
-Configuration lives in `/etc/hardensamba/samba-powershell/`, which is the
-`writes.config_dir` declared in `MODULE.yaml`. Per the ecosystem contract, the
-module owns that directory and writes no configuration outside it (contract
-3.3); every other path it writes, the module and the backend, is declared under
-`writes.paths` (contract 2.3).
+`/etc/hardensamba/samba-powershell/` is declared as the module's
+`writes.config_dir` in `MODULE.yaml`. Per the ecosystem contract, the module
+owns that directory and writes no configuration outside it (contract 3.3); every
+other path it writes is declared under `writes.paths` (contract 2.3).
 
-**Nothing reads a configuration file today.** The directory is declared, not
-populated. The format is not settled either, so the example below is a proposal
-attached to the architecture decision, not a documented interface. Do not write
-this file expecting it to take effect.
-
-```ini
-# /etc/hardensamba/samba-powershell/samba-powershell.conf
-# PROPOSED. Nothing parses this file yet.
-
-[connection]
-# Default domain controller for cmdlets invoked without -Server.
-# Empty means: discover through DNS, as a Windows client would.
-server =
-
-# TCP port of the LDAP server on that controller. 389 is the protocol
-# default and there is rarely a reason to change it.
-port = 389
-
-# Seconds to wait for a response before the cmdlet gives up.
-timeout = 30
-
-```
+**Nothing reads a configuration file today**, and the package installs nothing
+in that directory. The controller is named by `-Server`,
+`$PSDefaultParameterValues` or `SAMBA_AD_SERVER`, and the ADWS port by
+`SAMBAAD_ADWS_PORT`.
 
 The default property set is deliberately not a configuration key. It is the
 decided contract of `docs/cmdlets.md`: the defaults administrators know from
@@ -354,19 +393,21 @@ HardenSamba is a set of independent modules rather than a monolith. Each one
 installs on a plain Debian system, and each one declares what it needs and what
 it touches in its `MODULE.yaml`.
 
-**This module depends on no other module.** It talks to Samba's own LDAP server
-on TCP 389, so a domain controller needs nothing else installed. In particular
-it does not use `samba-adws`, which serves Active Directory Web Services to the
-Windows `ActiveDirectory` cmdlets and can stay on a controller for them.
+**This module depends on `samba-adws`.** The cmdlets speak Active Directory Web
+Services, as the Windows `ActiveDirectory` module does, and samba-adws serves
+them on the domain controller. `MODULE.yaml` declares that dependency. It is a
+dependency of the controller, not of the machine running the cmdlets, so the
+Debian package does not depend on samba-adws and installs nothing of it. A
+controller without samba-adws answers none of the cmdlets.
 
 **Nothing currently declares a dependency on this module.** It sits at the edge
-of the ecosystem, facing the operator. Checked against every sibling manifest.
+of the ecosystem, facing the operator.
 
 **Deliberately out of scope**, because a sibling module owns it:
 
 | Concern | Owner |
 |---|---|
-| Serving Active Directory Web Services to Windows clients | `samba-adws` |
+| Serving Active Directory Web Services, to these cmdlets and to Windows clients | `samba-adws` |
 | Provisioning the domain controller, and `smb.conf` | `samba-dc-role` |
 | Replication and database health checks | `samba-domain-health` |
 | Group Policy authoring, and applying policy on Linux | `samba-gpo-engine`, `gpo-agent-linux` |
@@ -378,6 +419,10 @@ of the ecosystem, facing the operator. Checked against every sibling manifest.
 | Cross-module interoperability testing | `interop-test-suite` |
 | The ecosystem's APT repository, the package's future home | `hardensamba-apt` |
 
+Some cmdlets need behaviour the server does not have yet: the Recycle Bin, W6,
+needs the show-deleted control, and replication state, W7, needs data from Samba
+and the server.
+
 This module must never depend on `hardensamba`, the image itself. That direction
 is forbidden by the contract: the image depends on modules, not the reverse. If
 this module ever stops working on plain Debian, it is broken.
@@ -387,24 +432,61 @@ this module ever stops working on plain Debian, it is broken.
 ```bash
 git clone https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell.git
 cd Harden-Box-For-Samba-AD-Powershell
-
-sudo apt install python3 python3-pytest python3-mypy git \
-  python3-yaml python3-jsonschema
-
-PYTHONPATH=src python3 -m pytest tests -q   # every test passes
-mypy --strict src                           # Success: no issues found
 ```
 
-`python3-yaml` and `python3-jsonschema` are there for `modulekit`, which needs
-both and is not otherwise a dependency of this module.
-
-Both contract checks must pass before a commit, and both pass today:
+Install PowerShell and the .NET 8 SDK from Microsoft's repository as
+[`docs/packaging.md`](docs/packaging.md) describes, then:
 
 ```bash
-modulekit validate .              # the manifest and the write surface
-modulekit lint src benchmarks     # production and benchmark Python
-python3 -m modulekit.norms tests --require-headers \
-  --max-functions 50 --max-classes 5
+sh tools/build_module.sh                               # warnings are errors
+pwsh -NoProfile -File tests/test_cmdlet_surface.ps1    # the 151 cmdlets and their parameters
+pwsh -NoProfile -File tests/test_filter.ps1            # -Filter translation
+pwsh -NoProfile -File tests/test_install.ps1           # Install-SambaAD.ps1, unprivileged
+```
+
+None of these contacts a server or needs privileges.
+[`tests/README.md`](tests/README.md) describes every test, including the ones
+that need root on a disposable system and the live test.
+
+### Generated code
+
+`csharp/codegen/cmdlets.json` is the inventory of the 151 cmdlets of the Windows
+module, with their parameter metadata as Microsoft Learn publishes it.
+`csharp/codegen/generate.py` reads it and writes `csharp/SambaAD/Generated/`:
+the cmdlet classes, the object types and the enumerations. Implementing a
+cmdlet means adding it to `IMPLEMENTED` in `generate.py`, with the hand-written
+base class that carries its logic, and running the generator again:
+
+```bash
+python3 csharp/codegen/generate.py
+```
+
+The generator needs `python3` and nothing else; it runs at build time only, and
+nothing in Python runs when a cmdlet does. Never edit
+`csharp/SambaAD/Generated/` by hand. CI runs the generator and fails
+when its output differs from what is committed.
+
+### The live test
+
+`tests/test_live.ps1` runs 47 read-only checks against a real controller that
+runs samba-adws, with a Kerberos ticket obtained beforehand:
+
+```bash
+kinit administrator@EXAMPLE.COM
+pwsh -NoProfile -File tests/test_live.ps1 -Server dc1.example.com \
+  -SamAccountName Administrator -ComputerName DC1
+```
+
+It writes nothing to the directory. No CI job runs it, because none provisions a
+controller with samba-adws.
+
+### Contract checks
+
+`modulekit validate .` checks the manifest, the declared write surface and the
+provenance rule, and must pass before a commit where modulekit is available:
+
+```bash
+modulekit validate .
 ```
 
 If `modulekit` is not installed, run it from a checkout:
@@ -413,49 +495,45 @@ If `modulekit` is not installed, run it from a checkout:
 # hardensamba-modulekit is private: this needs access to the organisation.
 git clone https://github.com/HardenSamba/hardensamba-modulekit /tmp/mk
 PYTHONPATH=/tmp/mk/src python3 -m modulekit.cli validate .
-PYTHONPATH=/tmp/mk/src python3 -m modulekit.cli lint src benchmarks
-PYTHONPATH=/tmp/mk/src python3 -m modulekit.norms tests --require-headers \
-  --max-functions 50 --max-classes 5
 ```
+
+`python3-yaml` and `python3-jsonschema` are needed by `modulekit`, and are not
+otherwise dependencies of this module.
+
+### CI
 
 CI runs on `debian:stable`, never on a HardenSamba image. A test that only
 passes with extra software installed is a defect in the test.
 
-`.github/workflows/ci.yml` holds three jobs on `debian:stable` and one on
-Windows. `test` installs
-`python3`, `python3-pytest` and `mypy`, then runs `mypy --strict src`,
-`PYTHONPATH=src python3 -m pytest tests -q` and `benchmarks/transport.py`.
-`powershell` installs PowerShell from Microsoft's repository, validates the
-module manifest, and runs `tests/test_powershell.ps1`,
-`tests/test_composition.ps1`, `tests/test_install.ps1` and
-`benchmarks/transport.ps1`. `windows` runs `tests/test_install.ps1` on
-`windows-latest`, the one place the standalone module would be installed and
-imported on Windows; that job has not run yet. `package` builds
-the `.deb` and runs lintian in one `debian:stable` container, then installs,
-exercises and removes the package and the `install.sh` installation in a fresh
-one, as [`docs/packaging.md`](docs/packaging.md) describes. Every step fails its job
-when it fails, so a red run means a real failure. What no job does is check
-the contract:
+`.github/workflows/ci.yml` holds three jobs, each failing when any step fails:
 
-- `modulekit validate .` and `modulekit lint` are not run in CI. The contract
-  job that ran the validator has been removed rather than repaired: it cloned
-  `hardensamba-modulekit` anonymously, that repository is private and
-  `GITHUB_TOKEN` is scoped to the repository running the workflow, so the clone
-  failed on every run and the job died before it checked anything.
-- The manifest, the write surface and the coding standard are now verified
-  locally only: by `modulekit` on a developer machine, by the `check-standard`
-  skill in `.claude/skills/` and by the `code-style-auditor` agent in
-  `.claude/agents/`. Both remain normative; nothing on GitHub enforces them.
-  Tracked in
-  [HardenSamba/hardensamba#5](https://github.com/HardenSamba/hardensamba/issues/5).
+- `module`, in a `debian:stable` container, installs the .NET SDK and
+  PowerShell from Microsoft's repository, checks that the generated code is
+  current, builds the module, and runs `tests/test_cmdlet_surface.ps1`,
+  `tests/test_filter.ps1` and `tests/test_install.ps1`.
+- `windows`, on `windows-latest`, builds the module and runs
+  `tests/test_cmdlet_surface.ps1` and `tests/test_install.ps1`. It has never
+  run.
+- `package` builds the `.deb` and runs lintian in one `debian:stable`
+  container, then installs, exercises and removes the package, the standalone
+  module and the gallery layout in a fresh one, and installs from a throwaway
+  signed archive through apt alone in another, as
+  [`docs/packaging.md`](docs/packaging.md#what-ci-checks) describes.
 
-No check gates a merge in any case: the default branch has no protection, so a
-green tick is not a condition of merging here. It means the type checker, the
-Python tests and the two PowerShell test scripts passed; that the package built,
-passed lintian, and installed, worked and purged clean in a fresh container, as
-did `install.sh`; that it installed through apt alone from a signed archive and
-from a local gallery feed; and that it read a freshly provisioned Samba domain.
-Nothing else.
+What no job does is check the contract. `modulekit validate .` is not run in
+CI: `hardensamba-modulekit` is private and `GITHUB_TOKEN` cannot clone it.
+The manifest and the write surface are verified locally only, by `modulekit`
+on a developer machine and by the `check-standard` skill in `.claude/skills/`.
+Tracked in
+[HardenSamba/hardensamba#5](https://github.com/HardenSamba/hardensamba/issues/5).
+
+No check gates a merge: the default branch has no protection, so a green tick
+is not a condition of merging here.
+
+What has been verified, outside CI: the live test passed 47 of 47 against the
+lab controller; in a Debian 13 container the package builds, passes lintian and
+its tests, and installs, works and removes for root and for `nobody`; and the
+installer tests pass. Nothing has run on Windows.
 
 ### Layout
 
@@ -463,67 +541,64 @@ Nothing else.
 |---|---|
 | `MODULE.yaml` | The manifest. Authoritative for dependencies and the write surface |
 | `CLAUDE.md` | Project instructions, restating the parts of the contract that bind here |
-| `src/samba_powershell/` | Typed Python backend and lazy LDAP client adapter |
-| `powershell/SambaAD/` | Module manifest, cmdlet surface and format data |
-| `tests/` | Offline Python and PowerShell boundary tests |
-| `benchmarks/` | Required process and Unix-socket transport prototypes |
-| `docs/` | English architecture and behaviour documentation |
+| `csharp/SambaAD/Transport/` | The ADWS client over WCF net.tcp: session, endpoints, faults, `-Server` parsing |
+| `csharp/SambaAD/Data/` | Object types, default property sets, value conversion, the portable SID, exceptions |
+| `csharp/SambaAD/Query/` | Translation of `-Filter` into LDAP |
+| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base, the `Get-AD*` reads, `Get-ADRootDSE` |
+| `csharp/SambaAD/Generated/` | Cmdlet classes, types and enumerations written by `generate.py`; never edited by hand |
+| `csharp/codegen/` | `cmdlets.json`, the inventory of the Windows module, and `generate.py` |
+| `csharp/module/SambaAD.psd1` | The module manifest, written by `generate.py` from `SambaAD.psd1.in` |
+| `Install-SambaAD.ps1` | Installation of the standalone module on Linux or Windows, and its removal |
+| `tools/` | Building the module, the package and the gallery folder; publishing the archive |
+| `tests/` | Offline, installer, package, gallery and live tests |
+| `docs/` | English architecture, behaviour and packaging documentation |
 | `debian/` | Packaging. The reference installation method |
-| `install.sh` | Manual installation under `/usr/local`, and its removal |
-| `.github/workflows/` | CI on plain Debian: `mypy --strict`, pytest, the PowerShell tests and the package |
+| `.github/workflows/` | CI and the release workflow |
 | `.claude/` | Agents and a skill for assisted development |
 
 ### Claude agents
 
 Three agents in `.claude/agents/`, each read-only and each with one job:
 
-- **`code-style-auditor`** runs `modulekit lint` over the working diff, then
-  looks for what the linter cannot see: `Any` used to silence `mypy`, header
-  comments that only restate the signature, inline comments inside a function
-  body, mutable global state, and the runtime invariants from the contract. It
-  reports violations with `file:line` and a fix. It never edits.
+- **`code-style-auditor`** checks changed code against the HardenSamba coding
+  standard and reports violations with `file:line` and a fix. It never edits.
 - **`doc-sync-auditor`** decides which changes in a diff are observable from
   outside the code, and whether the matching documentation moved with them. A
-  new flag means `README.md` and `docs/`. A new written path means `MODULE.yaml`
-  as well, or `modulekit validate` fails. Refactoring that changes nothing
-  observable is explicitly not its business.
+  new parameter means `README.md` and `docs/`. A new written path means
+  `MODULE.yaml` as well, or `modulekit validate` fails. Refactoring that changes
+  nothing observable is explicitly not its business.
 - **`test-runner`** runs the test ladder in order and stops at the first
   failure, because a failure low down makes everything above it meaningless. It
   leads its report with regressions, reports skips with their reason, and never
   reports green on a run that was incomplete.
 
-There is also a `check-standard` skill in `.claude/skills/`, which is the short
-path to the two `modulekit` checks.
+There is also a `check-standard` skill in `.claude/skills/`, the short path to
+the `modulekit` checks. The coding-standard checks of `code-style-auditor` and
+of the skill apply to the Python build tools that remain, `csharp/codegen`;
+the C# code is held by the build, with warnings as errors, and by the tests.
 
 ## Contributing
 
-The coding standard is
-[section 8 of the module contract](https://github.com/HardenSamba/hardensamba-modulekit),
-and it is checked by `modulekit lint`. It is not a review comment you can argue
-with: the rules are mechanical and the checker decides. CI does not run the
-linter at all, and no longer runs the validator either, so running both before
-a commit is on you.
+The aim is parity with Microsoft's `ActiveDirectory` module: the same cmdlets,
+parameters, objects and errors, over ADWS. A cmdlet is done when it behaves as
+the Windows one does against a Samba controller, not when it returns something
+plausible.
 
-Three rules surprise people, so they are worth stating up front:
-
-1. **A comment block above every class and every function**, one to three lines,
-   immediately above the `def` or `class` and above any decorator. It says what
-   the thing is for, not how it works. This is not optional and it is not a
-   docstring. In exchange, there are no inline comments inside a function body:
-   the names and the types carry the detail.
-2. **Functions are twenty lines or fewer**, blank lines excluded, with at most
-   two levels of nesting. A third level means the function should be split.
-3. **One class and five functions maximum per file.** Adding a sixth function is
-   the moment to ask what the file is for, which is the cheapest moment to ask.
-
-Also: complete typing, with `mypy --strict` passing. Lines of one hundred
-characters or fewer. No `import *`, no bare `except:`, no mutable default
-argument. Constants `UPPER_CASE`, functions `snake_case`, classes `PascalCase`.
-
-The rationale, if you want it, is in the contract itself. A twenty-line function
-with two levels of nesting fits in one head at once, and the reader of a
-directory service module is often not its author, and is often reading it during
-an incident.
+- **Generated code comes from `generate.py`.** The cmdlet surface lives in
+  `csharp/codegen/cmdlets.json` and is written into
+  `csharp/SambaAD/Generated/` by `csharp/codegen/generate.py`. Change the
+  inventory or the generator, run it, and commit both.
+- **Every cmdlet has `-Server`.** `tests/test_cmdlet_surface.ps1` holds the
+  module to it, and to the Windows module's parameters.
+- **The build treats warnings as errors.** `tools/build_module.sh` must build
+  clean, and the offline tests must pass.
+- **Nothing is shipped but the module.** The module compiles against
+  PowerShell and WCF and ships neither; a new runtime dependency is not added.
+- **A comment above every class and every member that is not self-evident**,
+  as the existing code has, saying what it is for, not how it works. The names
+  and the types carry the detail.
+- **No invented Active Directory attributes, classes or object identifiers.**
+  A Windows controller refuses to replicate with a divergent schema.
 
 **Everything is in English**: code, identifiers, comments, documentation, commit
 messages and issues. The one exception is a verbatim error message from a
@@ -551,5 +626,7 @@ version 1.0, in [`LICENSE`](LICENSE), which `debian/copyright` carries in full.
 
 This is a greenfield module, not a fork. There is no upstream project, no
 inherited licence and no divergence to describe. The closest reference points
-are the published cmdlet surface of the Windows `ActiveDirectory` module and the
-LDAP specifications, and neither is a code ancestor of anything here.
+are the published cmdlet surface of the Windows `ActiveDirectory` module, the
+published Active Directory Web Services specifications (MS-ADDM, MS-WSDS,
+MS-WSTIM, MS-ADCAP) and the LDAP specifications, and none of them is a code
+ancestor of anything here.

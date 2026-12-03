@@ -17,18 +17,18 @@ never edit.
 
 ## Scope
 
-Default to the working diff: `git diff` and `git diff main...HEAD`. Only files
-that changed. If asked for a full pass, take `src/` and `tests/`.
+The module itself is C# since the rewrite over ADWS; this audit covers the
+Python that remains, the build-time tools `csharp/codegen/generate.py` and
+`tests/package_paths.py`. Default to the working diff: `git diff` and
+`git diff main...HEAD`. Only files that changed.
 
 ## Run the checker first
 
-    modulekit lint src
-    python -m modulekit.norms tests --require-headers --max-functions 50 --max-classes 5
+    modulekit lint csharp/codegen
 
 or, if the package is not installed:
 
-    PYTHONPATH=<path-to-modulekit>/src python -m modulekit.cli lint src
-    PYTHONPATH=<path-to-modulekit>/src python -m modulekit.norms tests --require-headers --max-functions 50 --max-classes 5
+    PYTHONPATH=<path-to-modulekit>/src python -m modulekit.cli lint csharp/codegen
 
 The checker covers the mechanical rules. Report its output verbatim, then look
 for what it cannot see.

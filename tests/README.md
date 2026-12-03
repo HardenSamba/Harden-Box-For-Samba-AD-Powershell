@@ -1,59 +1,115 @@
 Tests must run on a plain Debian system, without the HardenSamba image.
 
-`test_package.sh` installs, exercises and removes the package and the
-`install.sh` installation on a disposable Debian system, as root, with
-PowerShell, `python3-ldap`, `libsasl2-modules-gssapi-mit` and `python3-yaml`
-installed; its header lists the modes, and
-`docs/packaging.md` says what each checks. It writes to the system, so run it
-only where that is the point, as CI does in a fresh container through
-`package/ci_install.sh`, after `package/ci_build.sh` built the package.
+Every PowerShell test loads the module `tools/build_module.sh` built, in
+`build/module/SambaAD`, unless it takes `-ModulePath`; build it first. That
+needs the .NET 8 SDK, and nuget.org the first time; `docs/packaging.md` says how
+to install both it and PowerShell 7.4 or later. Only PowerShell 7.7 on Linux has
+run them.
 
-`test_install.ps1` runs `Install-SambaAD.ps1` into throwaway directories and
-checks the standalone folder it leaves, what the installer refuses, that a
-module which does not import never replaces one that does, the installation for
-one user under a throwaway home, and the search for an interpreter Windows
-needs, with stand-ins for `python.exe` and the `py` launcher. It needs
-PowerShell and Python only, runs unprivileged and writes nowhere else. It is
-written for Linux and for Windows; on Windows it has not run yet. `test_package.sh standalone` checks the same installer for
-every user, as root.
+## Offline
 
-`test_gallery.ps1` publishes the module to a throwaway local repository and
-installs it from there with `Install-PSResource` and with `Install-Module`, in a
-throwaway home. `package/test_apt_archive.sh` publishes the package into a
-signed archive and installs it through apt alone, and `package/ci_live.sh`
-provisions a real domain in a container and runs the live test against it. All
-three write to the system, so CI runs them in fresh containers.
-
-`test_live.ps1` is the acceptance boundary for a provisioned Samba AD domain. It
-writes nothing to the directory. Obtain a Kerberos ticket before starting
-PowerShell; the script deliberately has no password parameter. With the package
-installed, or `samba-ad-backend` on `PATH`:
-
-```powershell
-./tests/test_live.ps1 -Server dc1.hardensamba.test -SamAccountName Administrator `
-  -ComputerName DC1 -IpAddress 192.0.2.10
-```
-
-From a checkout, with `python3-ldap` installed and no installation of the module,
-`-BackendCommand` names one executable, not a shell command with arguments. The
-module adds `request` itself, and the launcher forwards it and inherits
-`KRB5CCNAME`:
+`test_cmdlet_surface.ps1` compares the cmdlets the module exports with the
+inventory of the Windows ActiveDirectory module in
+`csharp/codegen/cmdlets.json`, taken from Microsoft Learn: all 151 cmdlets, and
+for each its parameter sets, and in each set every parameter's name, type,
+mandatory flag, position, pipeline binding and aliases. It also checks that
+every cmdlet takes `-Server`, as a parameter or, for `Sync-ADObject`, as the
+alias of `-Destination`. `test_filter.ps1` translates `-Filter` expressions into
+LDAP filters and compares each with the one expected: every operator, the
+precedence of `-not`, `-and` and `-or`, `$null`, escaping, Windows property names,
+the flag properties such as `Enabled`, variables, and the constructs refused.
+Neither contacts a server, writes anything or needs privileges. The package
+build runs both.
 
 ```bash
-printf '#!/bin/sh\nexec env PYTHONPATH="%s/src" /usr/bin/python3 -m samba_powershell.cli "$@"\n' \
-  "$(pwd -P)" > /tmp/samba-ad-backend
-chmod 0700 /tmp/samba-ad-backend
+pwsh -NoProfile -File tests/test_cmdlet_surface.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
+pwsh -NoProfile -File tests/test_filter.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 ```
 
-`-IpAddress` is optional. An address has no service principal, so the script
-expects that read to be refused; where Kerberos resolves the address back to the
-controller's name, which `krb5.conf` allows unless it sets `rdns = false`, the
-read succeeds and the script checks that it returns the same object instead.
+## Installation
 
-It checks identities in every form, value types, constructed and binary
-attributes, the wildcard, groups, computers, the schema, and the failures a domain
-can produce on demand: a missing object, a wrong class, an unknown property, no
-server, a closed port, an unknown host and no ticket. Timeouts, refusals by the
-directory, a session too weak and a missing library are covered only offline. It
-does not replace the offline
-boundary test.
+`test_install.ps1` runs `Install-SambaAD.ps1` into throwaway directories and
+checks the standalone folder it leaves: that a fresh `pwsh` imports it and its
+cmdlets stop a read with no server with `SambaAD.ServerRequired`, that the
+installer is idempotent, installs from a staged folder, keeps a working module
+when the new one does not import, changes nothing under `-WhatIf`, refuses what
+it must not replace or cannot name safely, installs into names that need
+quoting and for one user under a throwaway home, and removes what it installed.
+It needs PowerShell and the built module only, runs unprivileged and writes
+nowhere else. It is written for Linux and for Windows, where the cases that need
+a POSIX file system or a redirected home are skipped; on Windows it has not run
+yet.
+
+```bash
+pwsh -NoProfile -File tests/test_install.ps1
+```
+
+`test_gallery.ps1` stages the module with `tools/build_gallery_module.sh`,
+publishes it to a throwaway local repository and installs it from there with
+`Install-PSResource` and with `Install-Module`, each in a throwaway home, then
+checks in a fresh `pwsh` that the module imports from that home and asks for a
+server. Given `-Server` and `-SamAccountName`, with a Kerberos ticket, it also
+reads that user. It registers the throwaway repository for the calling user
+while it runs and unregisters it at the end.
+
+## Package
+
+`test_package.sh` installs, exercises and removes the package and the
+standalone module on a disposable Debian system, as root, with PowerShell and
+`python3-yaml` installed, from a checkout where the module is built. Its modes
+are `deb FILE.deb`, `coexist FILE.deb` and `standalone`; its header says what
+each does, and `docs/packaging.md` says what each checks. It writes to the
+system, so run it only where that is the point, as CI does in a fresh container
+through `package/ci_install.sh`, after `package/ci_build.sh` built the package.
+`package/check_module.ps1` is the check it runs in a fresh `pwsh`, as root and
+as `nobody`, and `package_paths.py` compares the paths an installation wrote
+with `MODULE.yaml`.
+
+`package/test_apt_archive.sh` publishes the package into an archive signed with
+a throwaway key and installs it through apt alone. It too writes to the system,
+so CI runs it in a fresh container.
+
+## Live
+
+`test_live.ps1` is the acceptance boundary: the module against a real Samba AD
+domain controller that runs samba-adws on TCP 9389. It writes nothing to the
+directory. It needs:
+
+- the built module, or `-ModulePath` naming another `SambaAD.psd1`;
+- a Kerberos ticket, obtained with `kinit` before starting PowerShell; the
+  script deliberately has no password parameter;
+- the controller's DNS host name for `-Server`, whose `host/` principal the
+  ticket can be used for;
+- for `-SamAccountName`, a user of at least three characters who belongs to at
+  least one group, such as `Administrator`, and for `-ComputerName`, the name of
+  a computer account, such as the controller's own;
+- a domain holding at least two users, `Domain Admins`, the built-in
+  `Administrators`, a universal group and an organizational unit, as a newly
+  provisioned domain does;
+- DNS that does not resolve `no-such-host.invalid`.
+
+```bash
+kinit administrator@EXAMPLE.COM
+pwsh -NoProfile -File tests/test_live.ps1 -Server dc1.example.com \
+  -SamAccountName Administrator -ComputerName DC1
+```
+
+Where samba-adws listens on another port, set `SAMBAAD_ADWS_PORT` first.
+
+It checks the root DSE; a user's type, default property set, SID, GUID,
+`Enabled` and text form; identities given as a distinguished name, a SID, SID
+text, a GUID, a name and through the pipeline; the server taken from
+`SAMBA_AD_SERVER` and from `$PSDefaultParameterValues`; typed and extended
+properties, `memberOf` and `-Properties *`; `-Filter` with `*`, `Enabled`,
+`-like` and a variable, `-LDAPFilter`, `-ResultPageSize`, `-ResultSetSize`,
+`-SearchBase` and `-SearchScope`; groups, their scope and category, a built-in
+group by SID and a filter on `GroupScope`; computers with and without `$`,
+organizational units, the domain root and a configuration object; and the
+failures a domain gives on demand: a missing name, a missing distinguished name,
+an object of another class, an unknown host, a cmdlet not implemented yet, a
+cmdlet a Samba controller cannot back, and no server. It reports every failed
+check and fails if there is one. A run against a lab controller running
+Samba AD and `hb-sambadws` 1.3.40 reported 47 of 47 checks passed.
+
+No CI job runs it: none provisions a controller with samba-adws. It does not
+replace the offline tests.

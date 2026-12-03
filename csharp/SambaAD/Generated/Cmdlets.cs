@@ -872,8 +872,7 @@ public sealed partial class GetADDomainControllerCommand : ADCmdlet
     [Credential]
     public PSCredential? Credential { get; set; }
 
-    [Parameter(ParameterSetName = "Identity")]
-    [Parameter(ParameterSetName = "Filter")]
+    [Parameter()]
     public string? Server { get; set; }
 
     [Parameter(ParameterSetName = "DiscoverByService")]

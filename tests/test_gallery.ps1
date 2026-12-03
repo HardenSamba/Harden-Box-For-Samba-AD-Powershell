@@ -43,7 +43,7 @@ function Invoke-InHome {
 # or a real read when a domain was named.
 $check = @"
 `$ErrorActionPreference = 'Stop'
-Remove-Item Env:SAMBA_POWERSHELL_BACKEND, Env:SAMBA_AD_SERVER -ErrorAction Ignore
+Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
 Import-Module SambaAD
 `$module = Get-Module SambaAD
 if (-not `$module.ModuleBase.StartsWith(`$HOME)) { throw "Imported from `$(`$module.ModuleBase)" }

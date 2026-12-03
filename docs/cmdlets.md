@@ -1,141 +1,235 @@
 # Cmdlet surface
 
-## What this document covers
+## The parity rule
 
-The read cmdlets of ticket #3. Four are implemented end to end:
+The module behaves like Microsoft's `ActiveDirectory` module: the same 151
+cmdlets, with the same parameter sets and parameters, over the Active
+Directory Web Services of a Samba controller. A script written for Windows
+should find every cmdlet and parameter it names. Where a cmdlet cannot do yet
+what the Windows one does, it stops with an error that says so; it never
+returns something that only looks like the Windows answer.
 
-| Cmdlet | Returns | Backend operation | Identity forms |
-|---|---|---|---|
-| `Get-ADUser` | `SambaAD.User` | `get_ad_user` | DN, GUID, SID, account name |
-| `Get-ADComputer` | `SambaAD.Computer` | `get_ad_computer` | DN, GUID, SID, account name (`$` optional) |
-| `Get-ADGroup` | `SambaAD.Group` | `get_ad_group` | DN, GUID, SID, account name |
-| `Get-ADObject` | `SambaAD.Object` | `get_ad_object` | DN, GUID, SID |
+`csharp/codegen/cmdlets.json` records the Windows module's surface from
+Microsoft Learn, and the cmdlet classes are generated from it
+([architecture.md](architecture.md#code-generation)).
+`tests/test_cmdlet_surface.ps1` imports the built module and checks, for every
+cmdlet of the inventory:
 
-Each takes `-Identity`, `-Server` (or the `SAMBA_AD_SERVER` environment
-variable) and `-Properties`; [Servers and failures](#servers-and-failures) says
-why the controller is always named. Each returns a typed object the format file renders
-as a table, and each writes a non-terminating `ErrorRecord` on failure so a
-pipeline under `-ErrorAction SilentlyContinue` continues.
+- that the module exports it, and that it takes `-Server`, as a parameter or as
+  an alias;
+- that each of its parameter sets exists;
+- that each parameter of each set exists with the same type name, mandatory
+  flag, position, pipeline binding (by value, by property name) and aliases.
 
-A cmdlet given an object of another class — `Get-ADUser` on a group — reports
-`SambaAD.ObjectNotFound`, the way Windows reports it, rather than finding the
-object and complaining about its type. `Get-ADUser` also refuses computers,
-although the `computer` class derives from `user` in the schema: computers
-belong to `Get-ADComputer`, as on Windows.
-
-## The pipeline
-
-`-Identity` binds from the pipeline by value, so distinguished names, GUIDs,
-SIDs and account names can be piped as strings, and by property name through
-its `DistinguishedName` alias, so any object carrying a `DistinguishedName`
-property binds — the cmdlets' own output included:
+It also fails on any exported command that is not in the inventory. It does
+not fail on a parameter the Windows cmdlet lacks, which is how the added
+`-Server` passes. Types are compared by their short name: the module's
+`SambaAD.Management.ADUser` stands where Windows has
+`Microsoft.ActiveDirectory.Management.ADUser`. The test passes on Linux; it has
+not run on Windows.
 
 ```powershell
-Get-ADUser jdoe | Get-ADObject -Properties whenChanged
-Get-ADGroup 'Domain Admins' -Properties member |
-    Select-Object -ExpandProperty member | Get-ADUser -ErrorAction SilentlyContinue
+pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 ```
 
-A returned object converts to its distinguished name as a string, as a Windows
-`ADObject` does, so `"$user"` is the DN.
+## What is implemented
 
-Each object costs one backend process and one LDAP session, so a long pipeline is paced by
-that rather than by PowerShell. Streaming several objects into `Format-Table`
-fixes its column widths from the first rows; collect the results or use
-`-AutoSize` when the widths matter.
+Six cmdlets work, all of them reads:
 
-## Error preference
+| Cmdlet | Returns | Parameter sets | Objects searched |
+|---|---|---|---|
+| `Get-ADRootDSE` | the RootDSE | one | the RootDSE |
+| `Get-ADObject` | `ADObject` | Identity, Filter, LdapFilter | every class |
+| `Get-ADUser` | `ADUser` | Identity, Filter, LdapFilter | `(&(objectClass=user)(!(objectClass=computer)))` |
+| `Get-ADComputer` | `ADComputer` | Identity, Filter, LdapFilter | `(objectClass=computer)` |
+| `Get-ADGroup` | `ADGroup` | Identity, Filter, LdapFilter | `(objectClass=group)` |
+| `Get-ADOrganizationalUnit` | `ADOrganizationalUnit` | Identity, Filter, LdapFilter | `(objectClass=organizationalUnit)` |
 
-The cmdlets honour `$ErrorActionPreference` as the caller set it, in the
-caller's own scope: a script that sets `'Stop'` at its top stops on a missing
-object, exactly as it would with the Windows module. An explicit
-`-ErrorAction` still takes precedence. A script module would otherwise read
-the preference from its own scope only, which is the PowerShell behaviour the
-cmdlets work around.
+The five `Get-AD*` object cmdlets take:
 
-## Where values are converted
+| Parameter | Sets | Behaviour |
+|---|---|---|
+| `-Identity` | Identity | See [Identity resolution](#identity-resolution); binds from the pipeline by value |
+| `-Filter` | Filter | See [-Filter](#-filter) |
+| `-LDAPFilter` | LdapFilter | Sent as given, less surrounding whitespace, inside the cmdlet's class filter |
+| `-Properties`, alias `-Property` | all | See [-Properties](#-properties) |
+| `-SearchBase` | Filter, LdapFilter | Default: the domain's `defaultNamingContext` |
+| `-SearchScope` | Filter, LdapFilter | `Base`, `OneLevel` or `Subtree`; default `Subtree` |
+| `-ResultPageSize` | Filter, LdapFilter | Objects per `Pull`; default 256, and 0 means 256 |
+| `-ResultSetSize` | Filter, LdapFilter | At most this many objects; default no limit |
+| `-Partition` | Identity | The partition an identity is looked up in; default the domain's `defaultNamingContext` |
 
-In Python, once, in `src/samba_powershell/values/`. The backend already owns
-the shape of the JSON response, so converting there keeps one implementation,
-lets the conversions be tested without `pwsh`, and hands PowerShell values that
-are already typed. The PowerShell half formats; it does not decode.
+The search reads every page before the cmdlet writes its first object, so
+`-ResultSetSize` bounds a large search and `Select-Object -First` does not.
+
+`Get-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`: deleted
+objects are read through the show-deleted control, which the server ignores.
+
+`Get-ADRootDSE` returns every attribute the RootDSE publishes. It accepts
+`-Properties` and returns the same attributes whatever it names. Its values
+are decoded like any other ([Value conversions](#value-conversions)), and
+`namingContexts`, `supportedControl`, `supportedLDAPVersion`,
+`supportedLDAPPolicies`, `supportedSASLMechanisms` and `supportedCapabilities`
+are always lists.
+
+Every other cmdlet is exported, binds its parameters as on Windows, and stops.
+
+## Not implemented and not supported
+
+The two errors mean different things, and a script can tell them apart.
+
+**Not implemented yet.** 134 cmdlets that a Samba controller can back stop with
+a terminating `System.NotImplementedException`, category `NotImplemented`,
+whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
+yet.` They stop once their parameters are bound, before a server is named or
+contacted, so they raise this error with or without `-Server`. They are the
+work of the [waves still to come](#still-to-come).
+
+Authentication policies and silos, claim types, resource properties and
+central access policies are in this group, not the next. Samba AD 4.22 holds
+them: the schema classes `msDS-AuthNPolicy`, `msDS-AuthNPolicySilo`,
+`msDS-ClaimType`, `msDS-ResourceProperty`, `msAuthz-CentralAccessPolicy` and
+`msAuthz-CentralAccessRule` were verified on the lab controller.
+
+**Not supported.** 11 cmdlets act on something a Samba controller does not
+have. They stop with a terminating `SambaAD.Management.ADNotSupportedException`,
+category `NotImplemented`, whose message gives the reason:
+
+| Cmdlet | Reason |
+|---|---|
+| `Get-ADDCCloningExcludedApplicationList` | cloning a domain controller is a Windows Server virtualization feature |
+| `New-ADDCCloneConfigFile` | cloning a domain controller is a Windows Server virtualization feature |
+| `Install-ADServiceAccount` | it configures the local Windows computer's LSA |
+| `Uninstall-ADServiceAccount` | it configures the local Windows computer's LSA |
+| `Test-ADServiceAccount` | it tests the local Windows computer's LSA |
+| `Reset-ADServiceAccountPassword` | it resets the secret held by the local Windows computer's LSA |
+| `Start-ADServiceAccountMigration` | delegated managed service accounts are absent from the Samba schema |
+| `Complete-ADServiceAccountMigration` | delegated managed service accounts are absent from the Samba schema |
+| `Reset-ADServiceAccountMigration` | delegated managed service accounts are absent from the Samba schema |
+| `Undo-ADServiceAccountMigration` | delegated managed service accounts are absent from the Samba schema |
+| `Show-ADAuthenticationPolicyExpression` | it opens a Windows dialog box |
+
+The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Two parameters of
+implemented cmdlets raise the same exception: `-AuthType Basic` and
+`Get-ADObject -IncludeDeletedObjects`.
+
+## -Server
+
+Every cmdlet takes `-Server`, and every cmdlet added later must: the module
+never looks for a domain controller on its own. The Windows cmdlets find theirs
+through the locator, by asking for a controller that advertises Active
+Directory Web Services, and a stock Samba controller does not announce itself
+that way. Here the controller is always named, which works against any Samba
+controller running samba-adws.
+
+The name comes, in this order:
+
+1. from `-Server`, given on the command or through `$PSDefaultParameterValues`,
+   where `$PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'` names
+   it once for a session;
+2. from the `SAMBA_AD_SERVER` environment variable.
+
+A value of only whitespace counts as none. With none, an implemented cmdlet
+contacts nothing and stops with a terminating error whose
+`FullyQualifiedErrorId` begins `ActiveDirectoryCmdlet:SambaAD.ServerRequired`,
+category `InvalidArgument`. A pipeline does not carry the name from one
+command to the next: each command takes it from its own sources.
+
+The value is a DNS host name or an IPv4 address, optionally followed by
+`:port`. The port selects the directory instance, as on Windows: none or 389
+the domain, 3268 the global catalog. The Web Services themselves are reached
+on TCP 9389, or on the port the `SAMBAAD_ADWS_PORT` environment variable gives.
+Kerberos asks for the service principal `host/<name>`, so name the controller
+by the DNS name its host principal carries; an IP address usually has no such
+principal. Any other value stops with `System.ArgumentException`, `The server
+'<value>' is not a host name or host:port.`, before anything is sent. The
+global catalog instance has not been exercised against the lab controller.
+
+Where the Windows cmdlet has no `-Server`, the module adds one. That is a
+deliberate deviation from the parity rule, so that every cmdlet names its
+controller:
+
+- `Get-ADDCCloningExcludedApplicationList`, `New-ADDCCloneConfigFile`
+- `Install-ADServiceAccount`, `Uninstall-ADServiceAccount`,
+  `Test-ADServiceAccount`, `Reset-ADServiceAccountPassword`
+- `Get-ADReplicationFailure`, `Get-ADReplicationPartnerMetadata`,
+  `Get-ADReplicationUpToDatenessVectorTable`
+
+`Sync-ADObject` keeps the parameter Windows gives it: `-Destination`, whose
+alias is `Server`. `Get-ADDomainController` has `-Server` in its Identity and
+Filter sets on Windows and none in its `DiscoverByService` set (`-Discover`);
+here it has `-Server` in all three. The generator adds `-Server` to every
+parameter set that lacks it, and `tests/test_cmdlet_surface.ps1` checks it set
+by set. The cmdlet is not implemented yet.
+
+## -AuthType and -Credential
+
+`-AuthType Negotiate`, the default, authenticates with Kerberos through the
+caller's ticket. `-AuthType Basic` stops with `ADNotSupportedException`: the
+server offers Negotiate/Kerberos only.
+
+`-Credential` is passed to WCF as a Windows credential, on a session of its own
+([architecture.md](architecture.md#session-pooling)). It has not been tested,
+on Linux or elsewhere; obtain a ticket with `kinit` before starting `pwsh`
+instead.
 
 ## Identity resolution
 
-`-Identity` is classified by its own shape, in this order, after the
-whitespace around it is dropped.
+`-Identity` has the Windows module's type for each cmdlet: `ADUser`,
+`ADComputer`, `ADGroup`, `ADObject`, `ADOrganizationalUnit`. PowerShell
+converts the value through that type's constructors, from a string, a
+`Guid`, a `SambaAD.Management.SecurityIdentifier`, or another object of the
+module, which brings its distinguished name. A string is classified by its
+shape, after the whitespace around it is dropped:
 
-| Form | Recognised by | Reaches the directory as |
-|---|---|---|
-| Extended reference | `<GUID=...>` or `<SID=...>` | itself |
-| SID | `S-1-` followed by numeric parts | `<SID=S-1-...>` |
-| GUID | eight-four-four-four-twelve hex digits, braces optional | `<GUID=...>` |
-| Distinguished name | a leading `attribute=` component | itself, once it parses |
-| Account name | anything else | a `sAMAccountName` search |
+| Form | Recognised by |
+|---|---|
+| GUID | any form `Guid.TryParse` reads, braces or not |
+| SID | `S-1-` followed by numeric parts |
+| Distinguished name | a leading `attribute=` |
+| Name | anything else |
 
-The extended forms are LDAP's own: the directory resolves `<SID=...>` and
-`<GUID=...>` to the object itself, so a SID or a GUID costs no search. One case
-costs one. A forest can hold a well-known SID on two objects, a foreign security
-principal of the domain and a principal of the configuration, as it does for
-`S-1-5-11`, and Samba then answers `<SID=...>` as naming no object. The cmdlet
-then searches the domain's default naming context for that `objectSid` and reads
-the one object found, the domain's own; two there are refused with
-`SambaAD.IdentityNotUnique`, and a SID nothing holds is not found after the same
-search.
+The server finds an object only by its distinguished name, so every other form
+costs a search. The search runs in `-Partition`, by default the domain's
+`defaultNamingContext`, and is limited to the cmdlet's class:
 
-The shapes are matched as ASCII, as the directory's own names are: a letter of
-another script that only resembles `S`, or a digit of another script, makes the
-value an account name, not a SID.
+| Form | How it is found |
+|---|---|
+| Distinguished name | a `Base` search of that name |
+| GUID | a `Subtree` search for `objectGUID`, as escaped bytes |
+| SID, for `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup` | a `Subtree` search for `objectSid` |
+| Name, for `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup` | a `Subtree` search for `sAMAccountName`; `Get-ADComputer` also matches the name with a trailing `$` |
+| Anything else, for `Get-ADObject` and `Get-ADOrganizationalUnit` | a `Subtree` search for `name` |
 
-A distinguished name that does not parse — an empty component, an empty value, a
-trailing lone backslash — is refused with `SambaAD.InvalidIdentity` before
-anything travels, no session being opened for it, rather than answered with a
-not-found from a server that never parsed it. The refusal therefore does not
-depend on a ticket or on the controller answering. The check is a shape check, not the RFC 4514 grammar, kept to what
-ldb parses: escaped characters, hex pairs, quoted values such as
-`CN="Doe, Jane"`, and spaces after `=` or around `,`. The forms ldb itself
-refuses — a space before `=`, `+` multi-valued RDNs, numeric attribute types,
-`;` separators, unescaped `<`, `>`, `;`, `=` or `"` in a value — are refused here
-too. A DN ending in a lone backslash or an escaped trailing space, which ldb
-tolerates, is refused, since the space is dropped with the rest of the paste.
+Windows' `Get-ADObject` and `Get-ADOrganizationalUnit` take a distinguished
+name or a GUID only; the search by `name` is a leniency of this module. A SID
+given to them is searched as a `name` and is not found.
 
-Only spaces, tabs and line breaks around an identity are dropped. An identity
-holding any other control character, C0 or C1, anywhere, is refused the same
-way: the directory compares a value only up to a NUL, so `Administrator`
-followed by a NUL and anything would otherwise resolve to `Administrator`. So is
-a distinguished name holding a NUL written as the pair `\00`, which the
-directory reads the same way.
+No object, an object of another class (`Get-ADUser` on a group or on a
+computer), or a distinguished name the server reports as missing, stop with a
+terminating `ADIdentityNotFoundException` in Windows' wording:
 
-An account name is resolved the way Windows resolves it: a subtree search of
-the domain's default naming context for that `sAMAccountName`, scoped to the
-cmdlet's class, then a read of the one object found. `Get-ADComputer` also
-matches the name with a trailing `$`, which a computer account carries and
-Windows lets the caller leave out. `Get-ADObject` takes no account name, as on
-Windows; it refuses one with `SambaAD.IdentityNotResolvable`, pointing at the
-cmdlet that does.
+```text
+Cannot find an object with identity: 'nobody-here' under: 'DC=example,DC=com'.
+```
 
-When an identity matches nothing, or matches an object of another class, the
-cmdlet writes a non-terminating `ErrorRecord` whose `FullyQualifiedErrorId`
-begins with `SambaAD.ObjectNotFound`, whose `TargetObject` is the identity as the caller
-gave it, less surrounding whitespace, and whose message is
-`Cannot find an object with identity '<identity>'.`, whatever form the identity
-took. PowerShell completes the identifier of every record with the cmdlet's
-name, as in `SambaAD.ObjectNotFound,Get-ADUser`, so a script tests it with
-`-like 'SambaAD.ObjectNotFound,*'`. When an account name matches more than one object, the cmdlet fails with
-`SambaAD.IdentityNotUnique` rather than choosing one, because silently picking a
-match would make the result depend on directory ordering.
+More than one match stops with `ADMultipleMatchingIdentitiesException` rather
+than choosing one.
 
-For filters, the same classification also yields the LDAP assertion each form
-implies; a GUID there travels as escaped little-endian bytes, because the
-directory stores it that way. That half serves `-Filter` once it is wired.
+## -Filter
 
-## Filter operators
+`-Filter` is the Windows module's expression language, not PowerShell code. The
+module translates it into an LDAP filter on the client
+(`csharp/SambaAD/Query/FilterTranslator.cs`) and joins it to the cmdlet's class
+filter; a filter that does not translate stops before anything is sent, even
+before `-Server` is looked at.
 
-`-Filter` is its own small expression language, not PowerShell code. It is
-parsed in Python and every operator below is covered by a test table. An
-unsupported construct raises an error naming it and never produces a filter.
+An expression is comparisons, `<property> <operator> <value>`, joined by
+`-and` and `-or`, negated by `-not`, grouped by parentheses. `-not` binds
+tightest, then `-and`, then `-or`. `*` alone matches every object of the
+cmdlet's class.
 
-| PowerShell | LDAP form |
+| Operator | LDAP form |
 |---|---|
 | `-eq` | `(attr=value)`, or `(!(attr=*))` when the value is `$null` |
 | `-ne` | `(!(attr=value))`, or `(attr=*)` when the value is `$null` |
@@ -150,227 +244,288 @@ unsupported construct raises an error naming it and never produces a filter.
 | `-bor` | `(attr:1.2.840.113556.1.4.804:=value)` |
 | `-recursivematch` | `(attr:1.2.840.113556.1.4.1941:=value)` |
 | `-and` | `(&...)` |
-| `-or` | `(|...)` |
+| `-or` | `(\|...)` |
 | `-not` | `(!...)` |
 
 LDAP offers no strict comparison, so `-lt` and `-gt` are the negation of the
-inclusive form. The three matching-rule identifiers are the ones published in
-MS-ADTS; none is invented here.
+inclusive form, which an object without the attribute also satisfies. The three
+matching-rule identifiers are the ones published in MS-ADTS 3.1.1.3.4.4; none is
+invented here. `$null` is accepted with `-eq` and `-ne` only.
 
-`-not` binds tightest, then `-and`, then `-or`. Parentheses override that.
+Values:
 
-Every interpolated value is escaped per RFC 4515 section 3: `\`, `*`, `(`, `)`
-and NUL become their hex escapes. This is the injection surface of the module,
-so a value containing `*` and `)` is matched literally and cannot close its own
-assertion. Under `-like` alone, `*` stays a wildcard while its neighbours are
-still escaped. Attribute names are checked against the RFC 4512 spelling rather
-than interpolated unchecked. The account-name search escapes the name the same
-way.
+| Written | Read as |
+|---|---|
+| `'text'` or `"text"` | text; a doubled quote stands for one |
+| a number | a 64-bit integer |
+| `$null`, `$true`, `$false` | null, true, false |
+| `$name`, `$name.Property` | the variable, or its property, read from the scope the cmdlet runs in |
+| any other word | text |
 
-## Value conversions
+A value is written as the attribute stores it: `$true` as `TRUE`; a `DateTime`
+as a 100-nanosecond count since 1601 for `accountExpires`, `pwdLastSet`,
+`lastLogon`, `lastLogonTimestamp`, `badPasswordTime` and `lockoutTime`, and as
+a generalized time for `whenCreated`, `whenChanged`, `createTimeStamp` and
+`modifyTimeStamp`; a SID as its `S-1-...` text; an enumeration value as its
+number; a `Guid` as escaped bytes, with `-eq` and `-ne` only. Every value is
+escaped per RFC 4515 section 3, `\`, `*`, `(`, `)` and NUL becoming hex
+escapes, so a value holding `*)` matches literally and cannot close its own
+assertion; under `-like` and `-notlike`, `*` stays the wildcard and its
+neighbours are still escaped.
 
-LDAP answers every value in bytes. What an attribute holds is decided by its
-syntax in the schema, which the backend reads for every
-property asked for by name, in one search of the schema naming context.
+Property names are read for the cmdlet's object type. A Windows property name
+of that type stands for the attribute behind it, such as `EmailAddress` for
+`mail`, `Surname` for `sn`, `SamAccountName` for `sAMAccountName`, `Created`
+for `whenCreated`, `SID` for `objectSid`; the tables under
+[Default property sets](#default-property-sets) list them. Any other name is
+taken as an LDAP attribute name, which must start with a letter and hold only
+letters, digits and hyphens. Some properties are bits of a flags attribute,
+compared with `-eq` and `-ne` only:
 
-| Attribute kind | Stored as | Returned as |
-|---|---|---|
-| `objectSid`, and any SID-syntax attribute such as `tokenGroups` | binary, MS-DTYP layout | `S-1-5-21-...` text |
-| `objectGUID` | binary, first three fields little-endian | GUID text |
-| Any other binary attribute | binary | base64 text |
-| `whenCreated`, `whenChanged`, and any time-syntax attribute | generalised time | timezone-aware datetime |
-| `pwdLastSet`, `accountExpires`, `lastLogonTimestamp`, `lastLogon`, `badPasswordTime`, `lockoutTime` | 100-nanosecond intervals since 1601 | datetime, or nothing |
-| Integer and large-integer syntaxes, such as `userAccountControl` or `uSNChanged` | number | integer |
-| Boolean syntax, such as `isCriticalSystemObject` | `TRUE` or `FALSE` | boolean |
-| `Enabled` | not stored | derived from `userAccountControl` |
-| `GroupCategory`, `GroupScope` | not stored | derived from `groupType` |
+| Property | Test |
+|---|---|
+| `Enabled` | bit `0x2` of `userAccountControl` clear |
+| `PasswordNeverExpires` | bit `0x10000` of `userAccountControl` set |
+| `PasswordNotRequired` | bit `0x20` |
+| `SmartcardLogonRequired` | bit `0x40000` |
+| `TrustedForDelegation` | bit `0x80000` |
+| `AccountNotDelegated` | bit `0x100000` |
+| `DoesNotRequirePreAuth` | bit `0x400000` |
+| `GroupCategory` | `Security` or 1: bit `0x80000000` of `groupType` set; any other value: clear |
+| `GroupScope` | `Global` or 1: bit `0x2`; `DomainLocal` or 0: bit `0x4`; `Universal` or 2: bit `0x8` |
 
-Both `0` and `0x7FFFFFFFFFFFFFFF` are sentinels meaning "never", not dates at
-either end of the range, and decode to nothing rather than to a year 1601 or
-30828 timestamp. A time-syntax value in the two-digit-year UTC-time form is left
-as the server sent it rather than guessed at.
+```powershell
+Get-ADUser -Filter 'Enabled -eq $true -and Surname -like "D*"' -Server dc1.example.com
+$name = 'alice'
+Get-ADUser -Filter 'SamAccountName -eq $name' -Server dc1.example.com
+Get-ADGroup -Filter 'GroupScope -eq "Universal"' -Server dc1.example.com
+```
 
-Times cross the JSON boundary as ISO 8601 text, and the response names the
-properties that hold them; the module turns exactly those into local `DateTime`
-values, as Windows shows `whenCreated`. An interval time keeps all seven of its
-fractional digits, so its `DateTime` is the directory's value to the tick. The
-six interval attributes are where this departs from Windows, which returns the
-raw integer under those names and the date under an extended name such as
-`PasswordLastSet`: here the LDAP name carries the date, so `pwdLastSet -eq 0`
-and `[datetime]::FromFileTime()` do not port, and "never" reads as `$null`. Text
-that merely looks like a date — an `info` or
-`extensionAttribute1` holding `2026-01-01T10:00:00Z` — stays text. That needs
-`ConvertFrom-Json -DateKind`, which PowerShell 7.5 introduced; under 7.4,
-`ConvertFrom-Json` itself turns any such text into a `DateTime`.
-
-The `Enabled` that `Get-ADUser` and `Get-ADComputer` show is not read from a
-directory attribute. It is the `ACCOUNTDISABLE` bit `0x2` of
-`userAccountControl`, read the other way round. Contract 6.1 forbids inventing
-an attribute for it, and a divergent schema stops a Windows controller
-replicating. The schema does define an unrelated attribute named `Enabled`, held
-by a few configuration objects; `Get-ADObject` and `Get-ADGroup`, which derive
-nothing by that name, read that attribute when asked for `Enabled`, and so
-answer `$null` for a user.
-
-An attribute the schema declares multi-valued is a list, even when it holds a
-single value, and an empty list when it was asked for by name and holds none:
-its shape never depends on how many values it has. `description` is the one
-exception, in `Get-ADUser`, `Get-ADComputer` and `Get-ADGroup`: the schema
-declares it multi-valued, but the directory keeps one value on the security
-principals it manages, and those cmdlets on Windows show it as text.
-`Get-ADObject` follows the schema for every object, users included, and returns
-it as a list.
-
-## Default property sets
-
-Returned when `-Properties` is absent. `-Properties` adds to this set; it does
-not replace it, which is the behaviour administrators already expect.
-
-| Cmdlet | Default properties | State |
-|---|---|---|
-| `Get-ADUser` | DistinguishedName, Enabled, GivenName, Name, ObjectClass, ObjectGUID, SamAccountName, SID, Surname, UserPrincipalName | decided |
-| `Get-ADComputer` | DistinguishedName, DNSHostName, Enabled, Name, ObjectClass, ObjectGUID, SamAccountName, SID | decided |
-| `Get-ADGroup` | DistinguishedName, GroupCategory, GroupScope, Name, ObjectClass, ObjectGUID, SamAccountName, SID | decided |
-| `Get-ADObject` | DistinguishedName, Name, ObjectClass, ObjectGUID | decided |
-
-Windows' `Get-ADComputer` shows a ninth default property, `UserPrincipalName`,
-which this set does not carry yet; `-Properties userPrincipalName` reads it.
-
-Every default property is present on every object, `$null` when the directory
-holds no value for it — a user without a surname still has `Surname`. Every
-property asked for by name is present the same way. One result set therefore
-has one shape: `Set-StrictMode` scripts can read any property, and
-`Export-Csv` or `Select-Object *`, which take their columns from the first
-object, lose nothing from the objects after it.
-
-How the answer is rendered, in Python, before it crosses the JSON boundary:
-
-- The default set's attributes appear under their PowerShell names —
-  `sn` as `Surname`, `objectSid` as `SID`, `dNSHostName` as `DNSHostName`.
-  Asked for by name as well, or under `-Properties *`, such an attribute also
-  keeps its LDAP name when the two differ by more than case, as Windows shows
-  `sn` beside `Surname`.
-- An attribute outside the cmdlet's default set keeps its LDAP display name,
-  as the schema spells it, which is what Windows does with `-Properties mail`.
-  `Get-ADObject -Properties objectSid` therefore shows `objectSid`, not `SID`.
-- `Enabled`, `GroupCategory` and `GroupScope` are derived from
-  `userAccountControl` and `groupType`, which are fetched in their place and
-  shown raw only when asked for by name or under `-Properties *`.
-- `objectClass` reduces to the class the object is: the directory returns the
-  hierarchy from `top` downwards, and the last value is the object's own class.
-- Properties are ordered by name without regard to case, as Windows lists them.
-- Everything in the rendered object survives JSON, because JSON is the channel
-  it crosses to PowerShell.
+A construct the translator does not read stops with
+`SambaAD.Query.FilterException`, an `ArgumentException`, naming it: an unknown
+operator, a missing value, a group or a quote never closed, `$null` with an
+ordering operator, a word after the end of the expression, a property name
+that cannot be an attribute, an empty filter. `tests/test_filter.ps1` checks
+49 translations and refusals offline. The translator follows Microsoft's
+documentation of the language; it has not been compared with the Windows
+module expression by expression.
 
 ## -Properties
 
-Each entry is one LDAP display name; `-Property` is an alias, as on Windows. A
-name the schema does not define is refused with `SambaAD.InvalidProperty`, naming
-every such name, the way Windows refuses it, rather than returning an object that
-silently lacks it. A name that cannot be an attribute at all is refused before
-anything travels: several names in one string (`'mail,memberOf'` rather than
-`mail,memberOf`), or an attribute option such as `member;range=0-99`, which the
-cmdlets do not read. Windows extended property names that are not
-attributes, such as `EmailAddress` or `LastLogonDate`, are refused like any
-other name the schema does not define, once the schema has been read; ask for
-the attribute behind them. The property names a cmdlet derives or renames
-itself — `SID`, `Surname`, `Enabled`, `GroupCategory`, `GroupScope`, each for
-the cmdlets that show it — are accepted and ask for nothing more, since they are
-already shown. `-Properties`
-given `$null` or an empty list is refused when PowerShell binds it, as on
-Windows; leave the parameter out instead.
+Each entry is a Windows property name of the cmdlet's type, an LDAP display
+name, or `*`, without regard to case. `-Properties` adds to the default set; it
+does not replace it.
 
-`-Properties *` reads the whole object and shows every attribute the server
-returns for it, the derivation sources included. Constructed attributes such as
-`tokenGroups` and `canonicalName`, which the server computes on read, do not
-appear under `-Properties *`, and neither does `replPropertyMetaData`, which is
-stored but returned only when named;
-name one beside the wildcard — `-Properties *,canonicalName` — to have it. A
-named attribute the whole-object read did not return, such as
-`msDS-KeyVersionNumber`, which the server computes only when named, is read
-again in a second, projected exchange.
+- A name that is a property of the type is shown under the Windows name, even
+  when it was given as the LDAP name of the same spelling: `memberOf` is shown
+  as `MemberOf`, `description` as `Description`.
+- Any other name is shown under the attribute's name as the server spells it,
+  and is fetched as that attribute. `whenCreated` stays `whenCreated`, beside
+  the property `Created` when both are asked for.
+- Every name asked for is present on every object, `$null` when the object
+  holds no value, so one result set has one shape for `Select-Object *` and
+  `Export-Csv`.
+- The module does not check names against the schema. How the server answers
+  a name the schema does not define has not been tested; Windows refuses it.
 
-`nTSecurityDescriptor` is read as its owner, group and DACL, so a caller who may
-not read the SACL still gets it, as base64, under the wildcard too. A caller who
-may read the SACL does not get it here.
+`-Properties *` reads each object whole with its own WS-Transfer `Get`, one
+exchange per object returned. The object then carries every property of its
+type and every attribute the server returned, under its LDAP name, unless a
+property of the same name, compared without regard to case, is already there:
+`sn` appears beside `Surname`, while `objectGUID` is the `ObjectGUID` property.
+Which constructed attributes the server includes in a whole-object read is the
+server's choice; the module asks for none by name.
 
-A read asks the schema which attributes are binary, once per call. Naming
-properties, or the wildcard, adds a schema search for their syntax; an
-account-name identity adds a search of its own.
+## Default property sets
 
-## Servers and failures
+Returned when `-Properties` is absent, as the Windows module returns them. The
+sets and property tables are in `csharp/SambaAD/Data/ADTypes.cs`.
 
-Every cmdlet takes `-Server`, and every cmdlet added later must: the module
-never looks for a domain controller on its own. The Windows cmdlets find theirs
-through the locator, by asking for a controller that advertises Active Directory
-Web Services, and a stock Samba controller does not announce itself that way.
-Here the controller is always named, which works against any Samba domain. The
-name comes, in this order, from `-Server` on the command; from
-`$PSDefaultParameterValues`, as for any PowerShell parameter, where
-`$PSDefaultParameterValues['*-AD*:Server'] = 'dc1.example.com'` names it once
-for a session; or from the `SAMBA_AD_SERVER` environment variable. With none of
-the three a cmdlet contacts nothing and fails with `SambaAD.ServerRequired`. A
-pipeline does not carry the name from one command to the next: each command
-takes it from one of the three. `tests/test_powershell.ps1` checks the parameter
-on every exported command, so one added without it fails the build.
+| Type | Default properties |
+|---|---|
+| `ADObject` | DistinguishedName, Name, ObjectClass, ObjectGUID |
+| `ADOrganizationalUnit` | City, Country, DistinguishedName, LinkedGroupPolicyObjects, ManagedBy, Name, ObjectClass, ObjectGUID, PostalCode, State, StreetAddress |
+| `ADGroup` | DistinguishedName, GroupCategory, GroupScope, Name, ObjectClass, ObjectGUID, SamAccountName, SID |
+| `ADComputer` | DistinguishedName, DNSHostName, Enabled, Name, ObjectClass, ObjectGUID, SamAccountName, SID, UserPrincipalName |
+| `ADUser` | DistinguishedName, Enabled, GivenName, Name, ObjectClass, ObjectGUID, SamAccountName, SID, Surname, UserPrincipalName |
 
-`-Server` names the domain controller by its DNS host name. The session
-authenticates with Kerberos as the service `ldap/<name>`, and an IP address or an
-alias usually has no such principal, though `krb5.conf` may let Kerberos resolve
-one to the controller's name. `host:port` reaches LDAP on
-another port than 389. A value of only whitespace is no server, and fails like
-an absent one with `SambaAD.ServerRequired`.
+The other properties each type knows by its Windows name, read with
+`-Properties`:
 
-A `-Server` that is not a host name or `host:port` is refused with
-`SambaAD.InvalidParameter` before anything travels.
+| Type | Properties, with the attribute behind each where it differs |
+|---|---|
+| every type | CN, CanonicalName, Created (`whenCreated`), Modified (`whenChanged`), Deleted (`isDeleted`), ProtectedFromAccidentalDeletion |
+| `ADOrganizationalUnit` | City (`l`), Country (`c`), ManagedBy, PostalCode, State (`st`), StreetAddress (`street`), LinkedGroupPolicyObjects (`gPLink`), Description, DisplayName |
+| `ADGroup`, `ADComputer`, `ADUser` | SamAccountName, SID (`objectSid`), SIDHistory |
+| `ADGroup` | Description, DisplayName, ManagedBy, Members (`member`), MemberOf, HomePage (`wWWHomePage`) |
+| `ADComputer`, `ADUser` | AccountExpirationDate (`accountExpires`), AccountLockoutTime (`lockoutTime`), AccountNotDelegated, BadLogonCount (`badPwdCount`), CannotChangePassword, Description, DisplayName, DoesNotRequirePreAuth, Enabled, HomePage, LastBadPasswordAttempt (`badPasswordTime`), LastLogonDate (`lastLogonTimestamp`), LockedOut, MemberOf, PasswordExpired, PasswordLastSet (`pwdLastSet`), PasswordNeverExpires, PasswordNotRequired, PrimaryGroup, ServicePrincipalNames (`servicePrincipalName`), SmartcardLogonRequired, TrustedForDelegation |
+| `ADComputer` | DNSHostName, UserPrincipalName, OperatingSystem, OperatingSystemVersion, OperatingSystemServicePack, Location, ManagedBy, IPv4Address |
+| `ADUser` | GivenName, Surname (`sn`), UserPrincipalName, City (`l`), Company, Country (`c`), Department, Division, EmailAddress (`mail`), EmployeeID, EmployeeNumber, Fax (`facsimileTelephoneNumber`), HomeDirectory, HomeDrive, HomePhone, Initials, Manager, MobilePhone (`mobile`), Office (`physicalDeliveryOfficeName`), OfficePhone (`telephoneNumber`), Organization (`o`), OtherName (`middleName`), POBox (`postOfficeBox`), PostalCode, ProfilePath, ScriptPath, State (`st`), StreetAddress, Title, LogonWorkstations (`userWorkstations`) |
 
-A failure to reach or authenticate to the controller is reported against the
-server as the caller gave it, port included, under
-`SambaAD.TransportError`, with a category saying what failed and the usual cause
-named:
+`ProtectedFromAccidentalDeletion`, `CannotChangePassword`, `PrimaryGroup` and
+`IPv4Address` are declared and not computed yet: they are always `$null`.
+`LockedOut` and `PasswordExpired` are read from the constructed
+`msDS-User-Account-Control-Computed`; whether the server returns it in a
+search has not been checked.
 
-| Category | When | The message adds |
+## Value conversions
+
+Each attribute carries the LDAP syntax the server names for it, and its values
+are decoded by that syntax (`csharp/SambaAD/Data/ValueCodec.cs`):
+
+| Syntax or attribute | Returned as |
+|---|---|
+| `objectSid`, and any `SidString` attribute | `SambaAD.Management.SecurityIdentifier` |
+| `objectGUID`, `schemaIDGUID`, `attributeSecurityGUID`, when 16 bytes | `Guid` |
+| Any other binary value | `byte[]` |
+| `Integer`, `Enumeration` | `Int32`, or `Int64` when the value does not fit |
+| `LargeInteger` | `Int64` |
+| `Boolean` | `Boolean` |
+| `GeneralizedTimeString`, `UTCTimeString` | `DateTime` in local time; the fraction of a second of a generalized time is kept |
+| Anything else | `String` |
+
+A value that does not parse under its syntax stays text. Times are local
+`DateTime` values, as Windows shows `whenCreated`.
+
+The extended properties computed from a 100-nanosecond count since 1601,
+`PasswordLastSet`, `AccountExpirationDate`, `AccountLockoutTime`,
+`LastBadPasswordAttempt` and `LastLogonDate`, are local `DateTime` values, and
+`$null` for 0 and for `0x7FFFFFFFFFFFFFFF`, which mean "never". The attributes
+themselves, asked for by their LDAP names, are decoded by their syntax like any
+other attribute.
+`Enabled` and the other account flags are booleans read from
+`userAccountControl`; `GroupCategory` and `GroupScope` are values of the
+enumerations `SambaAD.Management.ADGroupCategory` and `ADGroupScope`, read from
+`groupType`. `ObjectClass` is the object's own class, the last value of
+`objectClass`.
+
+The multi-valued properties known by a Windows name, `MemberOf`, `Members`,
+`ServicePrincipalNames`, `SIDHistory` and `LinkedGroupPolicyObjects`, are always
+lists. An attribute shown under its LDAP name is `$null` with no value, the
+value itself with one, and an array with several: its shape depends on how
+many values the object holds, where Windows returns a collection.
+
+`SambaAD.Management.SecurityIdentifier` stands for .NET's
+`System.Security.Principal.SecurityIdentifier`, which exists only on Windows.
+It offers `Value`, `AccountDomainSid`, `BinaryLength` and `GetBinaryForm`,
+compares by value, and converts to its `S-1-...` text.
+
+## Objects and type names
+
+The object cmdlets return instances of the module's types, in the namespace
+`SambaAD.Management`, in the hierarchy of `about_ActiveDirectory_ObjectModel`:
+`ADEntity`, `ADObject`, `ADPrincipal`, `ADAccount`, then `ADUser`,
+`ADComputer`, `ADGroup`, `ADOrganizationalUnit` and the others of
+`Generated/Types.cs`. Each object's `PSTypeNames` lists that chain, then the
+same chain under `Microsoft.ActiveDirectory.Management`, so a format file or a
+script that checks a type name finds the Windows name:
+
+```text
+SambaAD.Management.ADUser
+SambaAD.Management.ADAccount
+SambaAD.Management.ADPrincipal
+SambaAD.Management.ADObject
+Microsoft.ActiveDirectory.Management.ADUser
+Microsoft.ActiveDirectory.Management.ADAccount
+Microsoft.ActiveDirectory.Management.ADPrincipal
+Microsoft.ActiveDirectory.Management.ADObject
+```
+
+`$user -is [SambaAD.Management.ADUser]` is true. A type literal of the Windows
+module, `[Microsoft.ActiveDirectory.Management.ADUser]`, does not exist here;
+test `$user.PSObject.TypeNames` instead.
+
+The properties are note properties, ordered by name without regard to case, as
+Windows lists them. Each object also carries `PropertyNames`, `PropertyCount`,
+and `AddedProperties`, `RemovedProperties` and `ModifiedProperties`, empty
+while nothing can modify an object. The default display is the object's
+properties. An object converts to its distinguished name, so `"$user"` is the
+DN, and it binds to `-Identity` of the next cmdlet by value:
+
+```powershell
+Get-ADUser jdoe -Server dc1.example.com | Get-ADObject -Properties whenChanged -Server dc1.example.com
+```
+
+`Get-ADRootDSE` returns a `PSCustomObject` whose type names are
+`SambaAD.Management.ADRootDSE` and `Microsoft.ActiveDirectory.Management.ADRootDSE`,
+not an instance of the `ADRootDSE` class.
+
+The module has no format data yet. PowerShell's own rule picks the view: a
+table for an object of up to four displayed properties, such as a default
+`ADObject`, and a list for more.
+
+## Errors
+
+Every failure of an implemented cmdlet is a terminating error, as the Windows
+cmdlets stop on a missing identity. `-ErrorAction SilentlyContinue` does not
+suppress a terminating error, there as here; catch it with `try`/`catch`. The
+exceptions are in `SambaAD.Management`:
+
+| Exception | Base | When | Category |
+|---|---|---|---|
+| `ADIdentityNotFoundException` | `ADException` | No object of the cmdlet's class answers to `-Identity` | `ObjectNotFound` |
+| `ADMultipleMatchingIdentitiesException` | `ADException` | More than one object answers to `-Identity` | `InvalidResult` |
+| `ADServerDownException` | `ADException` | The controller cannot be reached, or the connection fails or times out | `ResourceUnavailable` |
+| `ADAccessDeniedException` | `UnauthorizedAccessException` | The server refuses for lack of rights | `PermissionDenied` |
+| `ADNotSupportedException` | `NotSupportedException` | A cmdlet or parameter a Samba controller cannot back | `NotImplemented` |
+| `ADException` | `Exception` | Any other fault the server answers with; `ErrorCode` is the LDAP result code when known, else 0 | `NotSpecified` |
+
+The `FullyQualifiedErrorId` has the Windows module's shape,
+`ActiveDirectoryCmdlet:<exception full name>`, which PowerShell completes with
+the cmdlet's class:
+
+```text
+ActiveDirectoryCmdlet:SambaAD.Management.ADIdentityNotFoundException,SambaAD.Commands.GetADUserCommand
+```
+
+The Windows module names its own namespace there,
+`Microsoft.ActiveDirectory.Management`. A script that should work against both
+matches the end, as in `-like 'ActiveDirectoryCmdlet:*ADIdentityNotFoundException,*'`.
+The other identifiers are `ActiveDirectoryCmdlet:SambaAD.ServerRequired` for a
+missing server, `ActiveDirectoryCmdlet:System.ArgumentException` for an invalid
+`-Server` value, `ActiveDirectoryCmdlet:SambaAD.Query.FilterException` for a
+`-Filter` that does not translate, and
+`ActiveDirectoryCmdlet:System.NotImplementedException` for a cmdlet not
+implemented yet. The `TargetObject` is the identity or the filter given.
+
+A fault becomes `ADIdentityNotFoundException` when it carries LDAP result 32,
+or says "no such object" or "no such base DN"; `ADAccessDeniedException` when
+it carries result 50, says "access denied" or "insufficient access", or has
+the `AccessDenied` subcode; and `ADException` otherwise. The server sends no
+result code in its faults, so the code is read from the fault text when it is
+there, as in `(32, 'No such Base DN: ...')`. A connection that cannot be opened
+gives Windows' wording, with the cause appended:
+
+```text
+Unable to contact the server. This may be because this server does not exist, it is currently down, or it does not have the Active Directory Web Services running: 'dc1.example.com'. (...)
+```
+
+The exception and the wording follow the Windows module for these cases only,
+each a check of `tests/test_live.ps1` against the lab controller: a missing
+name or distinguished name, an object of another class, an unknown host, a
+missing `-Server`, a cmdlet not implemented, a cmdlet Samba cannot back. Other
+failures keep the server's text. No failure has been compared with a run of the
+Windows module.
+
+## Still to come
+
+The implementation proceeds in waves, each one a group of cmdlets moved from
+`NotImplementedException` to working code:
+
+| Wave | Content | Condition |
 |---|---|---|
-| `AuthenticationError` | no Kerberos ticket | run `kinit`, or set `KRB5CCNAME` |
-| `AuthenticationError` | no principal for the server name | use the DNS host name, not an IP or alias |
-| `AuthenticationError` | no Kerberos plugin for SASL | install `libsasl2-modules-gssapi-mit` |
-| `AuthenticationError` | the session could not be encrypted | the cmdlets refuse to read without it |
-| `ConnectionError` | the name does not resolve | check `-Server` |
-| `ConnectionError` | nothing listens on the port | check the port, or whether the controller runs |
-| `OperationTimeout` | the controller cannot be connected to, about 20 seconds | |
-| `OperationTimeout` | connected, but no answer to one exchange within 30 seconds | |
+| W1 | The core reads that remain | |
+| W2 | The core writes | A server that runs writes as the caller: `hb-sambadws` 1.3.40 runs requests as `SYSTEM`, and the fix is on the ADWS `main` branch |
+| W3 | Policies, service accounts and the domain | |
+| W4 | Topology | |
+| W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | |
+| W6 | The Recycle Bin and deleted objects | Server work: the show-deleted control is ignored today |
+| W7 | Replication state | Data that Samba or the server does not expose yet |
 
-A system without `python3-ldap` reports `SambaAD.ClientUnavailable`, naming the
-packages to install. What the directory refuses is reported against the identity:
-`SambaAD.AccessDenied` and `SambaAD.InvalidIdentity`. Any other LDAP failure
-keeps its wording under `SambaAD.ClientFailure`.
+Besides the cmdlets:
 
-A backend that is missing, a dangling link, or one the calling user cannot
-execute reports `SambaAD.BackendUnavailable`, as does a standalone module whose
-own backend the calling user cannot read, or, on Windows, one that finds no
-Python to run it; and one that answers outside the
-protocol — no JSON, another version, an exit code that disagrees with the
-answer, a result or error missing a field the cmdlets read, a property name that
-is empty or differs from another only in case — reports `SambaAD.ProtocolError`.
-A backend that exits before reading the request, as a Python backend failing at
-import does, is judged by that answer, and its traceback reaches `-Debug`. Both are non-terminating like every other
-failure, each the one record in `-ErrorVariable`, and the backend's standard
-error is written to the debug stream, shown with `-Debug`, rather than into the
-message. A backend the system finds executable yet cannot start, such as a
-script whose interpreter is gone, also reports `SambaAD.BackendUnavailable`, but
-PowerShell leaves its own record of the failed start beside it.
-
-## Not supported yet
-
-These are parsed and translated, but no cmdlet accepts them yet. The paged LDAP
-search the account-name lookup uses can carry them; wiring them is the next step
-of ticket #3.
-
-- `-Filter` and `-LDAPFilter`
-- `-SearchBase` and `-SearchScope`
-- `-ResultPageSize`, and therefore paged results
-
-Paging will use the simple paged results control of RFC 2696, as the account-name
-lookup does. A default page size that silently truncates is the
-classic failure here and it looks like success, so the count must be checked
-against the same query run through `ldbsearch` before paging is claimed.
+- format data (`Format.ps1xml`) for the default views of the Windows module;
+- the `AD:` drive provider;
+- a test of `-Credential`;
+- error parity with Windows beyond the cases listed under [Errors](#errors);
+- a run on Windows, and of the `windows` CI job.

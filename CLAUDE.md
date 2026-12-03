@@ -2,7 +2,16 @@
 
 ## 1. What this repository is
 
-Provides the Active Directory cmdlets on Linux, so a domain can be administered from a terminal without a Windows workstation.
+Harden Box for Samba AD, the `SambaAD` PowerShell module: the cmdlets of
+Microsoft's `ActiveDirectory` module on Linux, so a Samba domain can be
+administered from a terminal without a Windows workstation.
+
+The owner's requirement is that it behaves exactly like the Windows module: the
+same 151 cmdlets, with the same parameter sets, parameters, objects and errors.
+It is a compiled binary module, C# for .NET 8, that talks to the Active
+Directory Web Services (ADWS, TCP 9389) of the domain controller, served by
+samba-adws, through the WCF net.tcp client that PowerShell 7 ships, with
+Kerberos from the caller's ticket.
 
 It is one module of the HardenSamba ecosystem. It installs and runs on a plain
 Debian system; it must never require the HardenSamba image.
@@ -13,27 +22,46 @@ Debian system; it must never require the HardenSamba image.
    is normative. Everything below only restates parts of it.
 2. `MODULE.yaml` declares what this module needs and what it touches. Anything
    not declared there must not be written.
+3. `csharp/codegen/cmdlets.json` is the inventory of the Windows module's
+   cmdlets and parameters, from Microsoft Learn. It defines the surface.
 
 ## 3. Boundaries
 
 In scope:
-- A PowerShell module exposing the familiar cmdlet surface
-- A Python backend carrying the logic
+- The cmdlet surface of the Windows `ActiveDirectory` module, over ADWS
+- The objects, default property sets and errors of that module
 - Shell integration and tab completion
 
 Out of scope:
-- Reimplementing LDAP, SASL or Kerberos, which come from `python3-ldap` and the
-  system libraries
+- Reimplementing Kerberos, which comes from the system libraries through .NET
+- The ADWS server itself, which belongs to samba-adws
 
-Declared module dependencies: none. The module talks to the directory over LDAP
-and needs nothing on a domain controller but Samba itself.
+Declared module dependency: `samba-adws`, on the domain controller. The
+cmdlets speak ADWS and nothing else; the machine that runs them needs nothing
+of samba-adws, and the Debian package does not depend on it.
 
 ## 4. Non-negotiable rules
 
-- Python 3.11 or later. Runtime dependencies must exist as Debian packages in
-  stable; never invoke `pip` at install or run time.
-- `python3-samba` is not thread-safe. Use processes, not threads, and never
-  open a directory handle at import time.
+- C# for `net8.0`, compiled against the PowerShell 7.4 and WCF 6.2 reference
+  packages. The module uses the WCF client that `pwsh` ships and ships no
+  runtime dependency of its own: the module is `SambaAD.psd1` and `SambaAD.dll`.
+- `csharp/SambaAD/Generated/` is written only by `csharp/codegen/generate.py`.
+  Change `cmdlets.json` or the generator and run it; never edit the output by
+  hand.
+- Parameter parity with the Windows module is checked by
+  `tests/test_cmdlet_surface.ps1`: every cmdlet, parameter set, name, type,
+  mandatory flag, position, pipeline binding and alias.
+- Every cmdlet has `-Server`, because a stock Samba controller does not
+  advertise ADWS through the locator. Sources in order: `-Server`,
+  `$PSDefaultParameterValues['*-AD*:Server']`, `SAMBA_AD_SERVER`; with none,
+  the terminating error `ActiveDirectoryCmdlet:SambaAD.ServerRequired`, and
+  nothing contacted. The module does not look for a controller by itself.
+- A cmdlet not implemented yet raises `System.NotImplementedException` naming
+  itself; one a Samba controller cannot back raises `ADNotSupportedException`
+  saying why. Never return nothing, or something plausible, in their place.
+  Authentication policies and silos, claim types, resource properties and
+  central access policies exist in the Samba 4.22 schema: they are not
+  unsupported.
 - Do not invent Active Directory attributes, classes or object identifiers. A
   Windows controller refuses to replicate with a divergent schema.
 - Everything in English: code, identifiers, comments, documentation, commits.
@@ -46,12 +74,18 @@ and needs nothing on a domain controller but Samba itself.
 
 ## 5. Quality gates
 
-- `modulekit validate .` must pass.
-- `mypy --strict` and `pytest` must pass.
+- `tools/build_module.sh` builds with warnings as errors.
+- The offline tests pass: `tests/test_cmdlet_surface.ps1`,
+  `tests/test_filter.ps1` and `tests/test_install.ps1`.
+- `python3 csharp/codegen/generate.py` leaves `csharp/SambaAD/Generated/`
+  unchanged.
+- `modulekit validate .` passes, where modulekit is available.
 - Tests run on plain Debian in CI, never on a HardenSamba image.
 
 ## 6. Deliverables
 
 - Debian packaging under `debian/`, producing an installable package.
-- A manual installation path for a Debian system without the package archive.
-- Documentation in `docs/`, kept current with every behaviour change.
+- `Install-SambaAD.ps1`, the manual installation path for a system without the
+  package archive, on Linux or Windows.
+- Documentation in `README.md` and `docs/`, kept current with every behaviour
+  change.
