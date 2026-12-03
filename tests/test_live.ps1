@@ -1,6 +1,7 @@
-# The acceptance boundary: the module, the real backend and the real python-ldap
-# against a real domain controller, with a Kerberos ticket obtained beforehand.
-# Nothing is written to the directory. tests/README.md says how to run it.
+# The acceptance boundary: the module against a real Samba domain controller
+# through its Active Directory Web Services, with a Kerberos ticket obtained
+# beforehand. Nothing is written to the directory. tests/README.md says how
+# to run it.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -12,11 +13,7 @@ param(
     [Parameter(Mandatory)]
     [string]$ComputerName,
 
-    [Parameter()]
-    [string]$BackendCommand,
-
-    [Parameter()]
-    [string]$IpAddress
+    [string]$ModulePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/module/SambaAD/SambaAD.psd1')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,121 +29,88 @@ function Assert-Live {
     }
 }
 
-# Runs one failing read and returns the ErrorRecord it stopped with, or nothing
-# if it did not fail.
-function Get-LiveError {
-    param([scriptblock]$Read)
-    try {
-        & $Read | Out-Null
-    } catch {
-        return $_
-    }
-    return $null
+# Runs one read that must fail and checks the exception type it stops with.
+function Assert-Refused {
+    param([string]$Name, [scriptblock]$Read, [string]$ExceptionType, [string]$Text = '')
+    $record = $null
+    try { & $Read | Out-Null } catch { $record = $_ }
+    Assert-Live $Name ($null -ne $record -and $record.Exception.GetType().Name -eq $ExceptionType -and
+        $record.FullyQualifiedErrorId -like 'ActiveDirectoryCmdlet:*' -and "$record" -like "*$Text*") "got: $($record.Exception.GetType().Name) $record"
 }
 
-# Checks a failure's identifier and category, and that no traceback leaks.
-function Assert-LiveError {
-    param([string]$Name, [scriptblock]$Read, [string]$ErrorId, [string]$Category, [string]$Text = '')
-    $record = Get-LiveError -Read $Read
-    Assert-Live $Name ($null -ne $record -and
-        $record.FullyQualifiedErrorId -like "$ErrorId*" -and
-        [string]$record.CategoryInfo.Category -eq $Category -and
-        $record.ToString() -notmatch 'Traceback' -and
-        $record.ToString() -like "*$Text*") "got: $record / $($record.FullyQualifiedErrorId)"
-}
+Import-Module $ModulePath -Force
+Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
 
-if ($BackendCommand) {
-    $env:SAMBA_POWERSHELL_BACKEND = $BackendCommand
-}
-Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'powershell/SambaAD/SambaAD.psd1') -Force
+$root = Get-ADRootDSE -Server $Server
+$domain = $root.defaultNamingContext
+Assert-Live 'RootDSE naming context' ($domain -like 'DC=*')
+Assert-Live 'RootDSE typed time' ($root.currentTime -is [datetime])
+Assert-Live 'RootDSE lists' (@($root.namingContexts).Count -ge 3)
 
 $user = Get-ADUser $SamAccountName -Server $Server
 $dn = $user.DistinguishedName
-$domain = ($dn -split ',' | Where-Object { $_ -like 'DC=*' }) -join ','
-Assert-Live 'user type' ($user.PSObject.TypeNames[0] -eq 'SambaAD.User')
-Assert-Live 'user name' ($user.SamAccountName -eq $SamAccountName)
-Assert-Live 'user SID text' ($user.SID -match '^S-1-5-21-\d+-\d+-\d+-\d+$') "got $($user.SID)"
-Assert-Live 'user GUID text' ($user.ObjectGUID -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') "got $($user.ObjectGUID)"
+Assert-Live 'user type' ($user -is [SambaAD.Management.ADUser] -and $user.PSObject.TypeNames -contains 'Microsoft.ActiveDirectory.Management.ADUser')
+Assert-Live 'user default set' ((@($user.PropertyNames) -join ',') -eq 'DistinguishedName,Enabled,GivenName,Name,ObjectClass,ObjectGUID,SamAccountName,SID,Surname,UserPrincipalName') "got $($user.PropertyNames -join ',')"
+Assert-Live 'user SID' ($user.SID -is [SambaAD.Management.SecurityIdentifier] -and $user.SID.Value -match '^S-1-5-21-')
+Assert-Live 'user GUID' ($user.ObjectGUID -is [guid])
 Assert-Live 'user Enabled' ($user.Enabled -is [bool])
-Assert-Live 'user class' ($user.ObjectClass -eq 'user')
-
+Assert-Live 'user as text' ("$user" -eq $dn)
 Assert-Live 'by DN' ((Get-ADUser $dn -Server $Server).ObjectGUID -eq $user.ObjectGUID)
 Assert-Live 'by SID' ((Get-ADUser $user.SID -Server $Server).DistinguishedName -eq $dn)
+Assert-Live 'by SID text' ((Get-ADUser $user.SID.Value -Server $Server).DistinguishedName -eq $dn)
 Assert-Live 'by GUID' ((Get-ADUser $user.ObjectGUID -Server $Server).DistinguishedName -eq $dn)
 Assert-Live 'by pipeline' (($user | Get-ADUser -Server $Server).DistinguishedName -eq $dn)
+Assert-Live 'into Get-ADObject' (($user | Get-ADObject -Server $Server).ObjectClass -eq 'user')
 $env:SAMBA_AD_SERVER = $Server
 Assert-Live 'server from the environment' ((Get-ADUser $SamAccountName).DistinguishedName -eq $dn)
 Remove-Item Env:SAMBA_AD_SERVER
+$PSDefaultParameterValues['*-AD*:Server'] = $Server
+Assert-Live 'server from default parameter values' ((Get-ADUser $SamAccountName).DistinguishedName -eq $dn)
+$PSDefaultParameterValues.Remove('*-AD*:Server')
 
-$typed = Get-ADUser $SamAccountName -Server $Server -Properties memberOf, whenCreated, logonCount,
-    pwdLastSet, tokenGroups, msDS-KeyVersionNumber, canonicalName, isCriticalSystemObject
+$typed = Get-ADUser $SamAccountName -Server $Server -Properties memberOf, whenCreated, PasswordLastSet, EmailAddress, logonCount
 Assert-Live 'whenCreated type' ($typed.whenCreated -is [datetime])
-Assert-Live 'pwdLastSet type' ($null -eq $typed.pwdLastSet -or $typed.pwdLastSet -is [datetime])
-Assert-Live 'logonCount type' ($typed.logonCount -is [long] -or $typed.logonCount -is [int])
-Assert-Live 'memberOf shape' ($null -eq $typed.memberOf -or $typed.memberOf -is [array])
-Assert-Live 'tokenGroups decoded' (@($typed.tokenGroups).Count -gt 0 -and
-    @($typed.tokenGroups | Where-Object { $_ -notmatch '^S-1-' }).Count -eq 0) "got $($typed.tokenGroups)"
-Assert-Live 'constructed attribute' ($typed.'msDS-KeyVersionNumber' -is [long] -or $typed.'msDS-KeyVersionNumber' -is [int])
-Assert-Live 'canonicalName' (@($typed.canonicalName)[0] -like '*/*')
-Assert-Live 'boolean syntax' ($null -eq $typed.isCriticalSystemObject -or $typed.isCriticalSystemObject -is [bool])
-
+Assert-Live 'PasswordLastSet type' ($null -eq $typed.PasswordLastSet -or $typed.PasswordLastSet -is [datetime])
+Assert-Live 'extended name present' ($typed.PSObject.Properties.Name -contains 'EmailAddress')
+Assert-Live 'memberOf list' (@($typed.MemberOf).Count -ge 1)
 $whole = Get-ADUser $SamAccountName -Server $Server -Properties *
-Assert-Live 'wildcard reads the object' ($whole.PSObject.Properties.Name -contains 'uSNCreated')
-Assert-Live 'wildcard decodes binary' ($whole.objectSid -eq $user.SID) "got $($whole.objectSid)"
-$named = Get-ADUser $SamAccountName -Server $Server -Properties *, tokenGroups
-Assert-Live 'wildcard with a constructed name' (@($named.tokenGroups).Count -gt 0)
+Assert-Live 'wildcard' ($whole.PropertyCount -gt 40 -and $whole.PropertyNames -contains 'uSNCreated') "got $($whole.PropertyCount)"
+
+$all = @(Get-ADUser -Filter * -Server $Server)
+Assert-Live 'filter all users' ($all.Count -ge 2 -and $all.DistinguishedName -contains $dn)
+$enabled = @(Get-ADUser -Filter 'Enabled -eq $true' -Server $Server)
+Assert-Live 'filter on Enabled' ($enabled.Count -ge 1 -and @($enabled | Where-Object { -not $_.Enabled }).Count -eq 0)
+$prefix = $SamAccountName.Substring(0, 3)
+Assert-Live 'filter -like' (@(Get-ADUser -Filter "SamAccountName -like '$prefix*'" -Server $Server).SamAccountName -contains $SamAccountName)
+Assert-Live 'filter with a variable' (@(Get-ADUser -Filter 'SamAccountName -eq $SamAccountName' -Server $Server).Count -eq 1)
+Assert-Live 'LDAP filter' (@(Get-ADUser -LDAPFilter "(sAMAccountName=$SamAccountName)" -Server $Server).Count -eq 1)
+Assert-Live 'page size 1' (@(Get-ADUser -Filter * -ResultPageSize 1 -Server $Server).Count -eq $all.Count)
+Assert-Live 'result set size' (@(Get-ADUser -Filter * -ResultSetSize 1 -Server $Server).Count -eq 1)
+Assert-Live 'search base and scope' (@(Get-ADObject -Filter * -SearchBase $domain -SearchScope Base -Server $Server).Count -eq 1)
 
 $group = Get-ADGroup 'Domain Admins' -Server $Server -Properties member
-Assert-Live 'group type' ($group.PSObject.TypeNames[0] -eq 'SambaAD.Group')
+Assert-Live 'group type' ($group -is [SambaAD.Management.ADGroup])
+Assert-Live 'group scope' ($group.GroupScope -eq [SambaAD.Management.ADGroupScope]::Global)
 Assert-Live 'group category' ($group.GroupCategory -eq 'Security')
-Assert-Live 'group scope' ($group.GroupScope -eq 'Global')
-Assert-Live 'group members' (@($group.member).Count -gt 0)
-$members = @($group.member | Get-ADUser -Server $Server)
-Assert-Live 'members piped' ($members.Count -eq @($group.member).Count)
-$builtin = Get-ADGroup 'S-1-5-32-544' -Server $Server
-Assert-Live 'a SID whose bytes are valid UTF-8' ($builtin.SID -eq 'S-1-5-32-544') "got $($builtin.SID)"
+Assert-Live 'group builtin SID' ((Get-ADGroup 'S-1-5-32-544' -Server $Server).Name -eq 'Administrators')
+Assert-Live 'universal groups' (@(Get-ADGroup -Filter 'GroupScope -eq "Universal"' -Server $Server).Count -ge 1)
 
 $computer = Get-ADComputer $ComputerName -Server $Server
-Assert-Live 'computer type' ($computer.PSObject.TypeNames[0] -eq 'SambaAD.Computer')
-Assert-Live 'computer by account name' ((Get-ADComputer "$ComputerName`$" -Server $Server).ObjectGUID -eq $computer.ObjectGUID)
+Assert-Live 'computer type' ($computer -is [SambaAD.Management.ADComputer])
+Assert-Live 'computer with dollar' ((Get-ADComputer "$ComputerName`$" -Server $Server).ObjectGUID -eq $computer.ObjectGUID)
+Assert-Live 'organizational unit' (@(Get-ADOrganizationalUnit -Filter * -Server $Server).Count -ge 1)
+Assert-Live 'domain root' ((Get-ADObject $domain -Server $Server).ObjectClass -eq 'domainDNS')
+Assert-Live 'configuration object' ((Get-ADObject "CN=Partitions,$($root.configurationNamingContext)" -Server $Server).ObjectClass -eq 'crossRefContainer')
 
-$root = Get-ADObject $domain -Server $Server
-Assert-Live 'domain root' ($root.ObjectClass -eq 'domainDNS')
-$schema = "CN=User,CN=Schema,CN=Configuration,$domain"
-$class = Get-ADObject $schema -Server $Server -Properties objectClassCategory, schemaIDGUID, *
-Assert-Live 'schema object integer' ($class.objectClassCategory -is [long] -or $class.objectClassCategory -is [int]) "got $($class.objectClassCategory)"
-Assert-Live 'unknown binary is base64' ($class.schemaIDGUID -match '^[A-Za-z0-9+/]+=*$') "got $($class.schemaIDGUID)"
-$secured = Get-ADObject $domain -Server $Server -Properties nTSecurityDescriptor
-Assert-Live 'security descriptor without SACL rights' ($secured.nTSecurityDescriptor -match '^[A-Za-z0-9+/]+=*$') "got $($secured.nTSecurityDescriptor)"
-
-
-$missing = "CN=Nobody Here,CN=Users,$domain"
-Assert-LiveError 'missing DN' { Get-ADUser $missing -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound' $missing
-Assert-LiveError 'missing name' { Get-ADUser 'nobody-here' -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound'
-Assert-LiveError 'missing SID' { Get-ADUser 'S-1-5-21-1-2-3-9' -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound'
-Assert-LiveError 'missing GUID' { Get-ADUser '00000000-0000-0000-0000-000000000001' -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound'
-Assert-LiveError 'outside the directory' { Get-ADObject 'CN=x,DC=elsewhere,DC=test' -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound'
-Assert-LiveError 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server -ErrorAction Stop } 'SambaAD.ObjectNotFound' 'ObjectNotFound'
-Assert-LiveError 'unknown property' { Get-ADUser $SamAccountName -Server $Server -Properties notAnAttribute -ErrorAction Stop } 'SambaAD.InvalidProperty' 'InvalidArgument'
-Assert-LiveError 'no server' { Get-ADUser $SamAccountName -Server '' -ErrorAction Stop } 'SambaAD.ServerRequired' 'InvalidArgument'
-Assert-LiveError 'closed port' { Get-ADUser $SamAccountName -Server "${Server}:3899" -ErrorAction Stop } 'SambaAD.TransportError' 'ConnectionError' 'check the port'
-Assert-LiveError 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' -ErrorAction Stop } 'SambaAD.TransportError' 'ConnectionError' 'does not resolve'
-# An address has no ldap/ principal of its own, so a read by address is refused
-# by name, unless Kerberos resolves the address back to the controller's host
-# name, which krb5.conf allows unless it sets rdns = false: then the read
-# succeeds, and it has to return the same object.
-if ($IpAddress) {
-    $byAddress = Get-ADUser $SamAccountName -Server $IpAddress -ErrorAction SilentlyContinue
-    if ($byAddress) {
-        Assert-Live 'an address Kerberos resolves' ($byAddress.DistinguishedName -eq $dn)
-    } else {
-        Assert-LiveError 'an address has no principal' { Get-ADUser $SamAccountName -Server $IpAddress -ErrorAction Stop } 'SambaAD.TransportError' 'AuthenticationError' 'DNS host name'
-    }
-}
-$ticket = $env:KRB5CCNAME
-$env:KRB5CCNAME = 'FILE:/nonexistent/no-ticket'
-Assert-LiveError 'no ticket' { Get-ADUser $SamAccountName -Server $Server -ErrorAction Stop } 'SambaAD.TransportError' 'AuthenticationError' 'kinit'
-if ($ticket) { $env:KRB5CCNAME = $ticket } else { Remove-Item Env:KRB5CCNAME }
+Assert-Refused 'missing name' { Get-ADUser 'nobody-here' -Server $Server } 'ADIdentityNotFoundException' "Cannot find an object with identity: 'nobody-here'"
+Assert-Refused 'missing DN' { Get-ADUser "CN=Nobody Here,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
+Assert-Refused 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
+Assert-Refused 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' } 'ADServerDownException' 'Unable to contact the server'
+Assert-Refused 'not yet implemented' { Set-ADUser $SamAccountName -Description 'x' -Server $Server } 'NotImplementedException' 'Set-ADUser'
+Assert-Refused 'not possible on Samba' { Test-ADServiceAccount 'x' -Server $Server } 'ADNotSupportedException'
+$none = $null
+try { Get-ADUser $SamAccountName } catch { $none = $_ }
+Assert-Live 'no server' ($none.FullyQualifiedErrorId -like 'ActiveDirectoryCmdlet:SambaAD.ServerRequired*') "got $($none.FullyQualifiedErrorId)"
 
 if ($script:failures.Count -gt 0) {
     $script:failures | ForEach-Object { Write-Output "FAILED: $_" }

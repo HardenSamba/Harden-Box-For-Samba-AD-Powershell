@@ -146,9 +146,12 @@ public sealed class FilterTranslator
 
     private string Comparison(FilterTerm term, string operation, Token token)
     {
-        object? value = token.Kind == TokenKind.Word && token.Text.StartsWith("$", StringComparison.Ordinal)
-            ? (token.Text.Equals("$null", StringComparison.OrdinalIgnoreCase) ? null : resolveVariable(token.Text))
-            : token.Kind == TokenKind.Word ? Literal(token.Text) : token.Text;
+        object? value = token.Kind != TokenKind.Word ? token.Text
+            : token.Text.Equals("$null", StringComparison.OrdinalIgnoreCase) ? null
+            : token.Text.Equals("$true", StringComparison.OrdinalIgnoreCase) ? true
+            : token.Text.Equals("$false", StringComparison.OrdinalIgnoreCase) ? false
+            : token.Text.StartsWith("$", StringComparison.Ordinal) ? resolveVariable(token.Text)
+            : Literal(token.Text);
         if (value == null)
         {
             return operation switch

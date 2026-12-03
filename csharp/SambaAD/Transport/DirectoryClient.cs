@@ -68,7 +68,7 @@ public sealed class DirectoryClient
                 new XElement(Adws.Adlq + "LdapQuery",
                     new XElement(Adws.Adlq + "Filter", ldapFilter),
                     new XElement(Adws.Adlq + "BaseObject", searchBase),
-                    new XElement(Adws.Adlq + "Scope", scope.ToString().ToLowerInvariant()))),
+                    new XElement(Adws.Adlq + "Scope", scope.ToString()))),
             Selection(attributes));
         var started = session.Call(Adws.EnumerationEndpoint, Adws.Enumerate, enumerate);
         string? context = started.Element(Adws.Wsen + "EnumerationContext")?.Value;

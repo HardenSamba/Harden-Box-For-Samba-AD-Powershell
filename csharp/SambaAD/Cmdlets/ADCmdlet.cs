@@ -133,17 +133,26 @@ public abstract class ADCmdlet : PSCmdlet
     protected static Exception Translate(AdwsFaultException fault)
     {
         string text = (fault.Message + " " + fault.Subcode + " " + fault.Detail).ToLowerInvariant();
-        if (fault.LdapResultCode == 32 || text.Contains("no such object") || text.Contains("nosuchobject") ||
+        int? code = fault.LdapResultCode ?? LdapCodeInText(fault.Message);
+        if (code == 32 || text.Contains("no such object") || text.Contains("nosuchobject") || text.Contains("no such base dn") ||
             fault.Subcode.Equals("EncodingLimit", StringComparison.Ordinal) && text.Contains("not found"))
         {
             return new ADIdentityNotFoundException(fault.Message);
         }
-        if (fault.LdapResultCode == 50 || text.Contains("access denied") || text.Contains("insufficient access") ||
+        if (code == 50 || text.Contains("access denied") || text.Contains("insufficient access") ||
             fault.Subcode.Equals("AccessDenied", StringComparison.Ordinal))
         {
             return new ADAccessDeniedException(fault.Message, fault);
         }
-        return new ADException(fault.Message, fault.LdapResultCode ?? 0, fault.ExtendedError ?? fault.ShortError, fault);
+        return new ADException(fault.Message, code ?? 0, fault.ExtendedError ?? fault.ShortError, fault);
+    }
+
+    // The LDAP result code a fault that carries no detail spells in its text,
+    // as "(32, 'No such Base DN: ...')" from a Samba-backed server.
+    private static int? LdapCodeInText(string message)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(message, @"\((\d{1,3}),\s*'");
+        return match.Success && int.TryParse(match.Groups[1].Value, out int value) ? value : null;
     }
 
     // The error record for an exception of the module, with the identifier

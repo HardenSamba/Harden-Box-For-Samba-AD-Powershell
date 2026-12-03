@@ -145,8 +145,13 @@ public sealed class AdwsSession : IDisposable
         bool fault = reply.IsFault;
         string action = reply.Headers.Action ?? string.Empty;
         XElement body;
-        using (var reader = reply.GetReaderAtBodyContents())
+        if (reply.IsEmpty)
         {
+            body = new XElement("empty");
+        }
+        else
+        {
+            using var reader = reply.GetReaderAtBodyContents();
             body = reader.EOF ? new XElement("empty") : XElement.Load(reader.ReadSubtree());
         }
         if (fault)
