@@ -6,8 +6,11 @@ samba-powershell (0.3.0-1) unstable; urgency=medium
   * Export the 151 cmdlets of the Windows module with their parameters;
     21 cmdlets read the directory: the typed Get-AD* reads, the domain,
     forest, domain controllers, trusts, password policies, group membership
-    and Search-ADAccount. The others are not implemented yet or cannot be
-    backed by a Samba controller, and say so.
+    and Search-ADAccount. 28 cmdlets write it: New-, Set- and Remove- for
+    users, computers, groups, organizational units and objects, rename and
+    move, group membership, passwords and account control. The others are
+    not implemented yet or cannot be backed by a Samba controller, and say
+    so.
   * Give every cmdlet -Server, since a Samba controller is not found through
     the locator.
   * Drop the Python backend, python3-ldap and the LDAP transport, and

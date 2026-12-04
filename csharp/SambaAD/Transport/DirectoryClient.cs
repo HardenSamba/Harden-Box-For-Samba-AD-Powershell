@@ -8,7 +8,7 @@ namespace SambaAD.Transport;
 
 // The directory questions the cmdlets ask, over one Web Services session:
 // read the RootDSE, read one object whole, and search with paging.
-public sealed class DirectoryClient
+public sealed partial class DirectoryClient
 {
     private readonly AdwsSession session;
     private Dictionary<string, string>? rootDse;

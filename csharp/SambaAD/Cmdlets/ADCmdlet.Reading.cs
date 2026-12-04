@@ -72,13 +72,23 @@ public abstract partial class ADCmdlet
     // an attribute the schema defines, as the Windows module refuses it.
     protected void CheckProperties(ADType type, IEnumerable<string>? properties)
     {
-        var unknown = (properties ?? Array.Empty<string>())
+        string? invalid = FirstUnknownAttribute((properties ?? Array.Empty<string>())
             .Select(p => p.Trim())
-            .Where(p => p != "*" && type.Property(p) == null)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Where(p => p != "*" && type.Property(p) == null));
+        if (invalid != null)
+        {
+            throw new ArgumentException($"One or more properties are invalid.{Environment.NewLine}Parameter name: {invalid}");
+        }
+    }
+
+    // The first of the names that the controller's schema does not define as
+    // an attribute, or null.
+    protected string? FirstUnknownAttribute(IEnumerable<string> names)
+    {
+        var unknown = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (unknown.Count == 0)
         {
-            return;
+            return null;
         }
         var known = KnownAttributes.GetOrAdd(ControllerName.Host + "|" + ControllerName.Instance,
             _ => new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
@@ -96,11 +106,7 @@ public abstract partial class ADCmdlet
                 known[name] = found.Contains(name);
             }
         }
-        string? invalid = unknown.FirstOrDefault(n => !known[n]);
-        if (invalid != null)
-        {
-            throw new ArgumentException($"One or more properties are invalid.{Environment.NewLine}Parameter name: {invalid}");
-        }
+        return unknown.FirstOrDefault(n => !known[n]);
     }
 
     // Builds the object of a type for one entry, reading the whole object when

@@ -133,7 +133,8 @@ Assert-Refused 'missing name' { Get-ADUser 'nobody-here' -Server $Server } 'ADId
 Assert-Refused 'missing DN' { Get-ADUser "CN=Nobody Here,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' } 'ADServerDownException' 'Unable to contact the server'
-Assert-Refused 'not yet implemented' { Set-ADUser $SamAccountName -Description 'x' -Server $Server } 'NotImplementedException' 'Set-ADUser'
+# A read: this script must never write, even once the cmdlet is implemented.
+Assert-Refused 'not yet implemented' { Get-ADClaimType -Filter * -Server $Server } 'NotImplementedException' 'Get-ADClaimType'
 Assert-Refused 'not possible on Samba' { Test-ADServiceAccount 'x' -Server $Server } 'ADNotSupportedException'
 $none = $null
 try { Get-ADUser $SamAccountName } catch { $none = $_ }

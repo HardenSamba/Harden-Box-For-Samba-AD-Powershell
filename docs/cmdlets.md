@@ -34,7 +34,7 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-21 cmdlets work, all of them reads.
+49 cmdlets work: 21 reads and 28 writes.
 
 The typed reads, with the Identity, Filter and LdapFilter parameter sets:
 
@@ -131,13 +131,122 @@ are decoded like any other ([Value conversions](#value-conversions)), and
 `supportedLDAPPolicies`, `supportedSASLMechanisms` and `supportedCapabilities`
 are always lists.
 
+### Writes
+
+28 cmdlets write. Each resolves its identity as the reads do, then asks
+`ShouldProcess` with the object's distinguished name, so `-WhatIf` and
+`-Confirm` name the object as on Windows: the action is `New` (the name about
+to be created), `Set`, `Remove`, `Rename` or `Move`. With `-PassThru` the object
+is read again after the write and returned with the default properties of its
+type: `ADAccount` for the account cmdlets, `ADGroup` for the `*-ADGroupMember`
+cmdlets, `ADPrincipal` for the `*-ADPrincipalGroupMembership` ones and
+`ADObject` for `Rename-ADObject` and `Move-ADObject`.
+
+| Cmdlet | What is written |
+|---|---|
+| `New-ADUser` | The user, `userAccountControl` 514 (disabled), under the domain's Users container by default; then the password, if `-AccountPassword` gives one; then the account enabled, if `-Enabled $true` and a password was set or `-PasswordNotRequired $true`. Without either, the user stays disabled and the cmdlet stops with `ADPasswordComplexityException`, as a Windows controller refuses. No `sAMAccountName` is sent unless given: the controller makes one up |
+| `New-ADComputer` | The computer, `userAccountControl` 4098, under the Computers container, with `sAMAccountName` the name and `$` unless given; then `-AccountPassword` or a random password of 120 characters; then the account enabled unless `-Enabled $false` |
+| `New-ADGroup` | The group, security unless `-GroupCategory Distribution`, `sAMAccountName` its name unless given, under the Users container by default |
+| `New-ADOrganizationalUnit` | The OU under the domain by default, protected from accidental deletion unless `-ProtectedFromAccidentalDeletion $false` |
+| `New-ADObject` | An object of the class `-Type` names, its RDN attribute read from the class's `rDNAttID` in the schema, under the domain by default |
+| `Set-ADUser`, `Set-ADComputer`, `Set-ADGroup`, `Set-ADOrganizationalUnit`, `Set-ADObject` | The named parameters, then `-Remove`, `-Add`, `-Replace` and `-Clear` in that order; or, with `-Instance`, the properties changed since the object was read |
+| `Remove-ADUser`, `Remove-ADComputer`, `Remove-ADGroup`, `Remove-ADOrganizationalUnit`, `Remove-ADObject` | A delete; with `-Recursive`, a tree delete, which removes protected children too as on Windows |
+| `Rename-ADObject` | A new RDN value under the same parent; the account and display names are unchanged |
+| `Move-ADObject` | A new parent, given as a distinguished name or a GUID |
+| `Add-ADGroupMember`, `Remove-ADGroupMember` | Only the members that change, in one write of `member` |
+| `Add-ADPrincipalGroupMembership`, `Remove-ADPrincipalGroupMembership` | The principals of the whole pipeline added to or removed from each group once, after one confirmation |
+| `Enable-ADAccount`, `Disable-ADAccount`, `Set-ADAccountControl` | `userAccountControl` read and written back with the bits changed; `CannotChangePassword` edits the security descriptor |
+| `Unlock-ADAccount` | `lockoutTime` set to 0 |
+| `Set-ADAccountExpiration`, `Clear-ADAccountExpiration` | `accountExpires`, from `-DateTime` (local time unless it says otherwise) or now plus `-TimeSpan`; 0 to clear |
+| `Set-ADAccountPassword` | `-Reset`, or `-NewPassword` alone, sets the password as an administrator does; with the current password it changes it. A password not given is asked for, with the Windows prompts |
+
+Values are written as the attribute's syntax stores them: Booleans as `TRUE`
+and `FALSE`; dates as a FILETIME for Large Integer attributes and as a
+generalized time otherwise; GUIDs, SIDs, certificates and byte arrays as bytes;
+objects as their distinguished name; enumerations and numbers as invariant
+decimal text. `$null` given to a named parameter clears the attribute. A
+property whose value the module computes when it reads (`Enabled`,
+`PasswordNeverExpires` and the other account flags, `GroupScope`,
+`GroupCategory`, `KerberosEncryptionType`, `CompoundIdentitySupported`,
+`AccountExpirationDate`, `ChangePasswordAtLogon`, `CannotChangePassword`,
+`ProtectedFromAccidentalDeletion`, `PrincipalsAllowedToDelegateToAccount`) is
+written through the same rule in reverse; any other computed property stops
+the cmdlet with `NotImplementedException` rather than being dropped, and one the
+directory sets, such as `SID` or `whenCreated`, with `ArgumentException`.
+
+`ProtectedFromAccidentalDeletion` is the Windows pair of access control
+entries: Everyone denied `DELETE` and `DELETE_TREE` on the object, and denied
+`DELETE_CHILD` on its parent. Clearing it removes the first and leaves the
+parent's, which protects siblings too. `CannotChangePassword` is the pair of
+object entries for the `User-Change-Password` right, Everyone and `SELF`
+denied. The server applies no security descriptor flags on a write, so the
+descriptor is read whole, edited and written back whole, which needs the right
+to write its owner and system ACL as well as its DACL.
+
+The Windows cmdlets ask the controller for permissive modify, so adding a
+member already there or removing one that is not passes quietly; samba-adws
+ignores that control, so the membership cmdlets read the group's members
+first and write only what changes. `-DisablePermissiveModify` turns those
+cases into the Windows errors, `The specified account name is already a member
+of the group` (1378) and `The specified account name is not a member of the
+group` (1377). `-MemberTimeToLive` writes `<TTL=seconds,DN>` values; whether
+Samba accepts them has not been tried.
+
+Some rules apply to every write:
+
+- `ADObject` and `ADOrganizationalUnit` identities, and the `-TargetPath` of
+  `Move-ADObject`, are a distinguished name or a GUID, as on Windows; a name
+  is not looked up, since it could match any object of the domain.
+- An empty string is no value: `New-ADUser -Office ''` sets no office, and
+  `Set-ADUser -Office ''` clears it. An empty or `$null` value in `-Add`,
+  `-Remove`, `-Replace` or in the hashtable of `-ServicePrincipalNames` or
+  `-Certificates` is an error, never a clear.
+- An attribute name in `-Add`, `-Remove`, `-Replace`, `-Clear` or
+  `-OtherAttributes` that the schema does not define stops the cmdlet with
+  `ArgumentException` before anything is written.
+- When one call changes an attribute more than once, such as `-Remove` and
+  `-Add` of `proxyAddresses`, the server needs one request per change. The
+  values the object holds are read first, and removing a value it does not
+  hold or adding one it holds is refused with 8202 or 8205 before anything is
+  written, so the requests do not stop halfway on those errors. The adds and
+  removes touch only the values named, so a change another client makes
+  meanwhile is kept; an attribute that the call also replaces or clears is
+  written once, with its resulting values.
+- A value given as text through `-Instance`, such as a date for
+  `AccountExpirationDate` or `'False'` for `Enabled`, is converted to the
+  property's type; one that does not convert is an `ArgumentException`.
+- `-Instance` of `Set-*` sees a list property edited in place, as
+  `$c.ServicePrincipalNames.Add(...)`.
+- `-Instance` of `New-*` does not copy `SamAccountName`, `UserPrincipalName`,
+  `DNSHostName` or `ServicePrincipalNames`, which must be unique: Windows'
+  template examples give the new object only `-Name`. A user whose template is
+  enabled is created disabled when no password is given, without an error.
+- `PasswordNeverExpires $true` is refused on an account that must change its
+  password at next logon, as `ChangePasswordAtLogon $true` is refused on one
+  whose password never expires.
+- A descriptor that cannot be read, or has no DACL, stops the cmdlet rather
+  than letting `ProtectedFromAccidentalDeletion` or `CannotChangePassword` be
+  dropped. Protection is read and lifted only from access control entries that
+  apply to the object itself; one that children inherit keeps protecting them.
+
+What the writes do not do yet:
+
+- `-Instance` cannot set a property the object was not read with, because a
+  PowerShell object refuses an assignment to a property it does not have. Read
+  the object with `-Properties` naming it first.
+- `Set-ADAccountPassword -OldPassword` fails on samba-adws 1.0.2, which cannot
+  give Samba the client's address that a password change needs.
+- `Remove-ADObject -IncludeDeletedObjects` and `Move-ADObject -TargetServer`
+  naming another server raise `ADNotSupportedException`: the server forwards
+  neither the show-deleted nor the cross-domain move control.
+
 Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 ## Not implemented and not supported
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 119 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 91 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
 whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
 yet.` They stop once their parameters are bound, before a server is named or
@@ -525,9 +634,12 @@ exceptions are in `SambaAD.Management`:
 | `ADIdentityNotFoundException` | `ADException` | No object of the cmdlet's class answers to `-Identity` | `ObjectNotFound` |
 | `ADMultipleMatchingIdentitiesException` | `ADException` | More than one object answers to `-Identity` | `InvalidResult` |
 | `ADServerDownException` | `ADException` | The controller cannot be reached, or the connection fails or times out | `ResourceUnavailable` |
-| `ADAccessDeniedException` | `UnauthorizedAccessException` | The server refuses for lack of rights | `PermissionDenied` |
+| `ADAccessDeniedException` | `UnauthorizedAccessException` | The server refuses for lack of rights, a protected object included | `PermissionDenied` |
+| `ADIdentityAlreadyExistsException` | `ADException` | The name or account name to create or give is taken: 1316 `The specified account already exists`, 1318 `The specified group already exists`, 8305 for any other name | `ResourceExists` |
+| `ADPasswordComplexityException` | `ADException` | The password does not meet the domain's policy (1325), or a new user is to be enabled without one | `InvalidData` |
+| `ADInvalidPasswordException` | `ADException` | The current password given is wrong (86) | `InvalidData` |
 | `ADNotSupportedException` | `NotSupportedException` | A cmdlet or parameter a Samba controller cannot back | `NotImplemented` |
-| `ADException` | `Exception` | Any other fault the server answers with; `ErrorCode` is the LDAP result code when known, else 0 | `NotSpecified` |
+| `ADException` | `Exception` | Any other fault the server answers with; `ErrorCode` is the Windows error code of a refused write, else the LDAP result code when known, else 0 | `NotSpecified` |
 
 The `FullyQualifiedErrorId` has the Windows module's shape,
 `ActiveDirectoryCmdlet:<exception full name>`, which PowerShell completes with
@@ -545,12 +657,24 @@ missing server, `ActiveDirectoryCmdlet:System.ArgumentException` for an invalid
 `-Server` value, `ActiveDirectoryCmdlet:SambaAD.Query.FilterException` for a
 `-Filter` that does not translate, and
 `ActiveDirectoryCmdlet:System.NotImplementedException` for a cmdlet not
-implemented yet. The `TargetObject` is the identity or the filter given.
+implemented yet. An operation the directory refuses with a Windows error code
+gets the Windows module's other shape, `ActiveDirectoryServer:<code>`, as in
+`ActiveDirectoryServer:8213,SambaAD.Commands.RemoveADOrganizationalUnitCommand`
+for an organizational unit that is not empty. The `TargetObject` is the
+identity or the filter given.
 
 A fault becomes `ADIdentityNotFoundException` when it carries LDAP result 32,
 or says "no such object" or "no such base DN"; `ADAccessDeniedException` when
 it carries result 50, says "access denied" or "insufficient access", or has
-the `AccessDenied` subcode; and `ADException` otherwise. The server sends no
+the `AccessDenied` subcode; and `ADException` otherwise. A failed write is
+translated further, from the LDAP result code and the Windows error code that
+Samba writes in front of its text, as in `0000052D: Constraint violation`:
+`0000052D` gives `ADPasswordComplexityException`, `00000056`
+`ADInvalidPasswordException`, result 68 `ADIdentityAlreadyExistsException`,
+result 50 `ADAccessDeniedException`, result 32 `Directory object not found`, and
+the other results the Windows message and code of the same failure, such as
+8213 `The directory service can perform the requested operation only on a leaf
+object.` for result 66. The server's own text stays in `ServerErrorMessage`. The server sends no
 result code in its faults, so the code is read from the fault text when it is
 there, as in `(32, 'No such Base DN: ...')`. A connection that cannot be opened
 gives Windows' wording, with the cause appended:
@@ -574,7 +698,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 | Wave | Content | Condition |
 |---|---|---|
 | W1 | The core reads that remain | Done, except `Get-ADPrincipalGroupMembership -ResourceContextServer` |
-| W2 | The core writes | A server that runs writes as the caller: `hb-sambadws` 1.3.40 runs requests as `SYSTEM`, and the fix is on the ADWS `main` branch |
+| W2 | The core writes | Done, with the limits listed under [Writes](#writes) |
 | W3 | Policies, service accounts and the domain | |
 | W4 | Topology | |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | |

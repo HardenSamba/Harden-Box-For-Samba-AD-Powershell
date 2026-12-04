@@ -35,14 +35,24 @@ authenticates with the caller's Kerberos ticket.
 `Get-ADFineGrainedPasswordPolicySubject`, `Get-ADUserResultantPasswordPolicy`,
 `Get-ADComputerServiceAccount` and `Search-ADAccount`. `tests/test_live.ps1`
 passed 66 of 66 read-only checks against a lab controller running Samba AD and
-`hb-sambadws` 1.3.40.
+samba-adws 1.0.2.
+
+**28 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
+`ADComputer`, `ADGroup`, `ADOrganizationalUnit` and `ADObject`;
+`Rename-ADObject` and `Move-ADObject`; `Add-` and `Remove-ADGroupMember`, `Add-`
+and `Remove-ADPrincipalGroupMembership`; `Enable-ADAccount`,
+`Disable-ADAccount`, `Unlock-ADAccount`, `Set-ADAccountPassword`,
+`Set-ADAccountExpiration`, `Clear-ADAccountExpiration` and
+`Set-ADAccountControl`. `tests/test_live_write.ps1` passed 65 of 65 checks
+against the same controller, all inside an organizational unit it creates and
+removes.
 
 **All 151 cmdlets of the Windows module are exported, with its parameters.**
 `tests/test_cmdlet_surface.ps1` compares each one with the inventory taken from
 Microsoft Learn: parameter sets, names, types, mandatory flags, positions,
-pipeline bindings and aliases. Of the 130 that are not implemented:
+pipeline bindings and aliases. Of the 102 that are not implemented:
 
-- 119 can be backed by a Samba controller. They are not implemented yet and
+- 91 can be backed by a Samba controller. They are not implemented yet and
   stop with `System.NotImplementedException`, naming themselves.
 - 11 cannot be backed by a Samba controller. They stop with
   `SambaAD.Management.ADNotSupportedException`, saying why. `OUT_OF_REACH` in
@@ -56,7 +66,7 @@ The rest is planned in waves, in this order:
 | Wave | Scope |
 |---|---|
 | W1 | The remaining core reads (done) |
-| W2 | Core writes |
+| W2 | Core writes (done) |
 | W3 | Policies, service accounts and the domain |
 | W4 | Topology |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos |
@@ -71,10 +81,10 @@ What is in this repository today:
 
 | Present | Absent |
 |---|---|
-| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 119 cmdlets, implemented by the waves above |
-| 21 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership and `Search-ADAccount` | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
+| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 91 cmdlets, implemented by the waves above |
+| 21 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership and `Search-ADAccount`; 28 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
-| Offline PowerShell tests, an installer test, package tests and a live acceptance test | Any run on Windows |
+| Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any run on Windows |
 | Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module | A published package or gallery entry |
 | A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
 | `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
@@ -360,18 +370,21 @@ here. `-AuthType Basic` stops with `ADNotSupportedException`, because the
 server offers Negotiate and Kerberos only. `-Credential` is handed to WCF as a
 Windows credential; it has not been tested.
 
-What a cmdlet may read is decided by the server, not by the module, and the
-server observed here does not yet enforce it as LDAP would. Against the
-samba-adws release tried, `hb-sambadws` 1.3.40:
+What a cmdlet may read or write is decided by the server, not by the module.
+Against the samba-adws release tried, 1.0.2:
 
-- requests run as SYSTEM: reads ignore attribute access controls, so a ticket
+- requests run as the caller: Samba checks every write against the caller's
+  token, but reads are not filtered by attribute access controls, so a ticket
   can read attributes the directory would refuse that user over LDAP
   ([samba-adws#17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17));
-  the main branch of samba-adws fixes this for writes;
 - the search scope must be spelled `Base`, `OneLevel` or `Subtree`;
-- controls such as show-deleted and the security descriptor flags are ignored;
-- faults carry no error code; the module reads the LDAP result code from the
-  fault's text when the text holds one.
+- controls such as show-deleted, permissive modify and the security descriptor
+  flags are ignored; a delete honours only the tree-delete control;
+- changing a password with the current one (`Set-ADAccountPassword
+  -OldPassword`) fails on the server, which cannot give Samba the client's
+  address; `-Reset` works;
+- faults carry no error code; the module reads the LDAP result code, and the
+  Windows error code Samba puts in front of its text, from the fault's text.
 
 No write surface is considered safe or complete until it has a live allow and
 deny proof.
@@ -488,8 +501,15 @@ pwsh -NoProfile -File tests/test_live.ps1 -Server dc1.example.com \
   -SamAccountName Administrator -ComputerName DC1
 ```
 
-It writes nothing to the directory. No CI job runs it, because none provisions a
-controller with samba-adws.
+It writes nothing to the directory. `tests/test_live_write.ps1` runs 65 checks
+of the write cmdlets; every object it writes is under `OU=SambaAD-Test`, which
+it creates at the top of the domain, refuses to reuse, and removes at the end:
+
+```bash
+pwsh -NoProfile -File tests/test_live_write.ps1 -Server dc1.example.com
+```
+
+No CI job runs either, because none provisions a controller with samba-adws.
 
 ### Contract checks
 

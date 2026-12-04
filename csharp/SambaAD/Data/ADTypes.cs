@@ -115,6 +115,7 @@ public static class ADTypes
             Text("UserPrincipalName", "userPrincipalName", true),
             Text("OperatingSystem", "operatingSystem"), Text("OperatingSystemVersion", "operatingSystemVersion"),
             Text("OperatingSystemServicePack", "operatingSystemServicePack"), Text("Location", "location"),
+            Text("OperatingSystemHotfix", "operatingSystemHotfix"),
             Text("ManagedBy", "managedBy"), Multi("ServicePrincipalNames", "servicePrincipalName", false, e => Strings(e, "servicePrincipalName")),
             Multi("IPv4Address", "dNSHostName", false, e => null),
         }), accountSuffix: "$");
@@ -271,7 +272,8 @@ public static class ADTypes
         yield return Def("Created", new[] { "whenCreated" }, false, e => Decoded(e, "whenCreated"));
         yield return Def("Modified", new[] { "whenChanged" }, false, e => Decoded(e, "whenChanged"));
         yield return Def("Deleted", new[] { "isDeleted" }, false, e => Decoded(e, "isDeleted"));
-        yield return Def("ProtectedFromAccidentalDeletion", new[] { "nTSecurityDescriptor" }, false, e => null);
+        yield return Def("ProtectedFromAccidentalDeletion", new[] { "nTSecurityDescriptor" }, false,
+            e => Descriptor(e)?.DeniesDeletion);
     }
 
     private static IEnumerable<PropertyDefinition> PrincipalProperties()
@@ -295,7 +297,20 @@ public static class ADTypes
         yield return Def("AccountExpirationDate", new[] { "accountExpires" }, false, e => ValueCodec.FileTime(e.FirstString("accountExpires")));
         yield return Def("AccountLockoutTime", new[] { "lockoutTime" }, false, e => ValueCodec.FileTime(e.FirstString("lockoutTime")));
         yield return Def("BadLogonCount", new[] { "badPwdCount" }, false, e => Decoded(e, "badPwdCount"));
-        yield return Def("CannotChangePassword", new[] { "nTSecurityDescriptor" }, false, e => null);
+        yield return Def("CannotChangePassword", new[] { "nTSecurityDescriptor" }, false,
+            e => Descriptor(e)?.DeniesPasswordChange);
+        yield return Def("KerberosEncryptionType", new[] { "msDS-SupportedEncryptionTypes" }, false,
+            e => int.TryParse(e.FirstString("msDS-SupportedEncryptionTypes"), out int k) ? (ADKerberosEncryptionType)(k & 0x1F) : null);
+        yield return Def("CompoundIdentitySupported", new[] { "msDS-SupportedEncryptionTypes" }, false,
+            e => int.TryParse(e.FirstString("msDS-SupportedEncryptionTypes"), out int k) ? (k & 0x20000) != 0 : null);
+        yield return Def("AllowReversiblePasswordEncryption", new[] { "userAccountControl" }, false, e => Uac(e) is int u ? (u & 0x80) != 0 : null);
+        yield return Def("UseDESKeyOnly", new[] { "userAccountControl" }, false, e => Uac(e) is int u ? (u & 0x200000) != 0 : null);
+        yield return Def("TrustedToAuthForDelegation", new[] { "userAccountControl" }, false, e => Uac(e) is int u ? (u & 0x1000000) != 0 : null);
+        yield return Def("MNSLogonAccount", new[] { "userAccountControl" }, false, e => Uac(e) is int u ? (u & 0x20000) != 0 : null);
+        yield return Def("HomedirRequired", new[] { "userAccountControl" }, false, e => Uac(e) is int u ? (u & 0x8) != 0 : null);
+        yield return Text("AuthenticationPolicy", "msDS-AssignedAuthNPolicy");
+        yield return Text("AuthenticationPolicySilo", "msDS-AssignedAuthNPolicySilo");
+        yield return Multi("Certificates", "userCertificate", false, e => e.ValuesOf("userCertificate").OfType<byte[]>().ToList());
         yield return Text("Description", "description");
         yield return Text("DisplayName", "displayName");
         yield return Def("LastBadPasswordAttempt", new[] { "badPasswordTime" }, false, e => ValueCodec.FileTime(e.FirstString("badPasswordTime")));
@@ -328,6 +343,23 @@ public static class ADTypes
 
     private static PropertyDefinition Multi(string name, string attribute, bool isDefault, Func<DirectoryEntry, object?> read) =>
         new(name, new[] { attribute }, isDefault, read);
+
+    // The security descriptor of an entry, when it was read.
+    private static SecurityDescriptor? Descriptor(DirectoryEntry entry)
+    {
+        if (entry.ValuesOf("nTSecurityDescriptor").FirstOrDefault() is not byte[] bytes)
+        {
+            return null;
+        }
+        try
+        {
+            return SecurityDescriptor.Parse(bytes);
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     private static object? Decoded(DirectoryEntry entry, string attribute)
     {

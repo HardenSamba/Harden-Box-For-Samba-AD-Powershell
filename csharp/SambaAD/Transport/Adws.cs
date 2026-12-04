@@ -26,6 +26,14 @@ public static class Adws
     public const string Pull = "http://schemas.xmlsoap.org/ws/2004/09/enumeration/Pull";
     public const string Release = "http://schemas.xmlsoap.org/ws/2004/09/enumeration/Release";
 
+    // The account management custom actions of MS-ADCAP 3.3.
+    public static readonly XNamespace Ca = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions";
+    public const string SetPassword = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions/AccountManagement/SetPassword";
+    public const string ChangePassword = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions/AccountManagement/ChangePassword";
+
+    // The LDAP control that deletes an object with everything under it.
+    public const string TreeDeleteControl = "1.2.840.113556.1.4.805";
+
     // The object reference ADWS reads as the RootDSE, MS-WSDS 2.1.
     public const string RootDseReference = "11111111-1111-1111-1111-111111111111";
 
