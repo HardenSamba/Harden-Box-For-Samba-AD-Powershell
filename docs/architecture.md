@@ -84,7 +84,7 @@ derives from one of the hand-written bases:
 - `ADCmdlet`, the root: resolves the controller from `-Server` or its
   fallbacks, opens the session on first use, refuses `-AuthType Basic`, turns
   transport failures and SOAP faults into the module's exceptions, and gives
-  every failure the error identifier shape of the Windows module. The 130
+  every failure the error identifier shape of the Windows module. The 102
   cmdlets not implemented derive from it directly and stop in
   `ProcessRecord`, either with `NotImplementedException` or with
   `ADNotSupportedException`.
@@ -103,7 +103,12 @@ parameter from the generator, but no `ProcessRecord`: a hand-written part of
 the same partial class supplies it. `Cmdlets/TopologyCmdlets.cs` holds the
 domain, forest, domain controller, default password policy and trust reads,
 `Cmdlets/MembershipCmdlets.cs` the membership reads and `Search-ADAccount`.
-The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
+The writes are in `Cmdlets/ObjectWriteCmdlets.cs` (the `New-`, `Set-` and
+`Remove-` cmdlets, rename and move), `Cmdlets/AccountWriteCmdlets.cs` (the
+account cmdlets and passwords) and `Cmdlets/MembershipWriteCmdlets.cs` (group
+membership), over `ADCmdlet.Writing.cs` (parameters and properties turned into
+attribute changes, account bits and descriptor edits applied to the object's
+current state, values encoded by syntax). The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
 paged searches streamed as they arrive, `-Properties` checked against the
 schema) and `ADCmdlet.Topology.cs` (cross-references, role owners, the domain,
 forest and domain controller objects). `Query/LdapMatcher.cs` evaluates a
@@ -146,9 +151,32 @@ An `Enumerate` carries an `adlq:LdapQuery` with the LDAP `Filter`, the
 entries are `ad:distinguishedName` and `addata:<attribute>` for each attribute
 the cmdlet needs, as MS-WSDS 3.1.4.1 spells them. The namespaces and action
 URIs are those of MS-ADDM, MS-WSDS, MS-WSTIM and MS-ADCAP, in `Adws.cs`. The
-`Put`, `Create` and `Delete` actions and the `ResourceFactory`,
-`AccountManagement` and `TopologyManagement` endpoints are declared there for
-the write cmdlets and are not used yet.
+`TopologyManagement` endpoint is declared there and not used yet.
+
+The writes, in `DirectoryClient.Writing.cs`:
+
+| Operation | Endpoint | Used for |
+|---|---|---|
+| WS-Transfer `Create`, an IMDA `AddRequest` | `ResourceFactory` | The `New-AD*` cmdlets: the attributes with their values, `ad:relativeDistinguishedName` (the escaped RDN with its type) and `ad:container-hierarchy-parent` |
+| WS-Transfer `Put`, an IMDA `ModifyRequest` | `Resource` | Every change: `Change` elements with `Operation` `add`, `delete` or `replace`; no value clears the attribute |
+| WS-Transfer `Put` of `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` | `Resource` | `Rename-ADObject` and `Move-ADObject`, in a request of its own |
+| WS-Transfer `Delete` | `Resource` | The `Remove-AD*` cmdlets, with the tree-delete control in the body for `-Recursive` |
+| MS-ADCAP `SetPassword`, `ChangePassword` | `AccountManagement` | Passwords, with the `ca:Server` header |
+
+Both IMDA requests carry the `IdentityManagementOperation` header the
+specification requires and spell attribute types `addata:<name>`, the text the
+server matches. Values are `xsd:string`, or `xsd:base64Binary` for bytes. The
+server lets a second change of the same attribute in one `Put` replace the
+first, so `Modify` starts a new `Put` when an attribute comes back. Before
+that, the cmdlets check such changes against the values the object holds, so
+that the requests do not stop halfway on a value missing or already there,
+and write an attribute that is also replaced or cleared once, with its
+resulting values. The server
+rebuilds a missing half of a new name from the unescaped value of the old one,
+so a rename or a move always sends both halves. `ADCmdlet.Writing.cs` turns
+parameters and properties into those changes, and `SecurityDescriptor` reads
+and rebuilds the descriptors that `ProtectedFromAccidentalDeletion` and
+`CannotChangePassword` edit.
 
 `DirectoryClient` asks the directory questions over a session: the RootDSE,
 read once per cmdlet invocation and kept for its naming contexts; one object
@@ -254,16 +282,19 @@ inventory; [cmdlets.md](cmdlets.md#the-parity-rule) says what it checks.
 
 ## Server facts that constrain the module
 
-Found against the installed `hb-sambadws` 1.3.40 on the lab controller:
+Found against the installed samba-adws 1.0.2 on the lab controller:
 
 | Fact | Consequence here |
 |---|---|
 | A stock Samba controller does not advertise ADWS through the domain controller locator; the owner has a patch, not part of Samba | Every cmdlet takes `-Server`, and no cmdlet looks for a controller on its own |
 | The server finds an object only by its distinguished name | A GUID, SID or account-name identity costs a search of the partition before the object is read |
 | The search `Scope` must be spelled `Base`, `OneLevel` or `Subtree` | The scope is sent by name; another spelling made the server search the whole subtree |
-| Controls such as show-deleted and the security descriptor flags are ignored | `Get-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`; the Recycle Bin cmdlets need server work |
+| Controls such as show-deleted, permissive modify and the security descriptor flags are ignored; a delete honours only tree delete | `Get-ADObject -IncludeDeletedObjects` and `Remove-ADObject -IncludeDeletedObjects` raise `ADNotSupportedException`; the membership cmdlets compare with the group's members before writing; a descriptor is written back whole |
+| A second change of the same attribute in one `Put` replaces the first | Such changes go in successive `Put` requests, checked first against the values held |
+| A move without the RDN rebuilds it unescaped | A rename or move always sends the RDN and the parent |
+| `ChangePassword` fails: Samba wants the client's address, which the server's connection does not carry | `Set-ADAccountPassword -OldPassword` fails; `-Reset` works |
 | Faults carry no LDAP error code | The code is read from the fault text when it is there, as in `(32, 'No such Base DN: ...')`; otherwise `ADException.ErrorCode` is 0 |
-| Requests run as `SYSTEM` | Reads ignore attribute ACLs ([ADWS issue #17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)): a caller can read attributes the directory would hide from their own account, and the client cannot correct that. The ADWS `main` branch fixes it for writes, which the write cmdlets will need |
+| Requests run as the caller, but reads are not filtered by attribute ACLs | Writes are checked against the caller's token. A caller can read attributes the directory would hide from their own account ([ADWS issue #17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)), and the client cannot correct that |
 | Authentication is Negotiate/Kerberos only | `-AuthType Basic` raises `ADNotSupportedException` |
 
 ## Repository layout

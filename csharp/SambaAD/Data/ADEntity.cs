@@ -163,7 +163,7 @@ public class ADEntity
         string[] names = Values.Select(p => p.Key).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var pair in Values.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
-            shown.Properties.Add(new PSNoteProperty(pair.Key, pair.Value));
+            shown.Properties.Add(new PSNoteProperty(pair.Key, CopyOf(pair.Value)));
         }
         shown.Properties.Add(new PSNoteProperty("PropertyNames", names));
         shown.Properties.Add(new PSNoteProperty("AddedProperties", Array.Empty<string>()));
@@ -174,6 +174,17 @@ public class ADEntity
         shown.Members.Add(new PSMemberSet("PSStandardMembers", new PSMemberInfo[] { display }));
         return shown;
     }
+
+    // A list value as a copy, so that the values read stay as they were read
+    // whatever the caller does to the object shown.
+    private static object? CopyOf(object? value) => value switch
+    {
+        Array array => array.Clone(),
+        System.Collections.IList list when value.GetType().IsGenericType &&
+                                           value.GetType().GetGenericTypeDefinition() == typeof(List<>) =>
+            Activator.CreateInstance(value.GetType(), list),
+        _ => value,
+    };
 
     // One value stays a single value, several become a collection.
     private static object? Shape(List<object?> decoded) =>

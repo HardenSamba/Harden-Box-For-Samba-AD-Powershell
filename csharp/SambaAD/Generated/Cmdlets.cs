@@ -168,7 +168,6 @@ public sealed partial class AddADGroupMemberCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Add-ADGroupMember is not implemented in SambaAD yet.");
 }
 
 // Add-ADPrincipalGroupMembership: https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-adprincipalgroupmembership?view=windowsserver2025-ps
@@ -200,7 +199,6 @@ public sealed partial class AddADPrincipalGroupMembershipCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Add-ADPrincipalGroupMembership is not implemented in SambaAD yet.");
 }
 
 // Add-ADResourcePropertyListMember: https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-adresourcepropertylistmember?view=windowsserver2025-ps
@@ -258,7 +256,6 @@ public sealed partial class ClearADAccountExpirationCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Clear-ADAccountExpiration is not implemented in SambaAD yet.");
 }
 
 // Clear-ADClaimTransformLink: https://learn.microsoft.com/en-us/powershell/module/activedirectory/clear-adclaimtransformlink?view=windowsserver2025-ps
@@ -345,7 +342,6 @@ public sealed partial class DisableADAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Disable-ADAccount is not implemented in SambaAD yet.");
 }
 
 // Disable-ADOptionalFeature: https://learn.microsoft.com/en-us/powershell/module/activedirectory/disable-adoptionalfeature?view=windowsserver2025-ps
@@ -406,7 +402,6 @@ public sealed partial class EnableADAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Enable-ADAccount is not implemented in SambaAD yet.");
 }
 
 // Enable-ADOptionalFeature: https://learn.microsoft.com/en-us/powershell/module/activedirectory/enable-adoptionalfeature?view=windowsserver2025-ps
@@ -1940,7 +1935,6 @@ public sealed partial class MoveADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Move-ADObject is not implemented in SambaAD yet.");
 }
 
 // New-ADAuthenticationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adauthenticationpolicy?view=windowsserver2025-ps
@@ -1979,7 +1973,7 @@ public sealed partial class NewADAuthenticationPolicyCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ADStrongNTLMPolicyType RollingNTLMSecret { get; set; }
@@ -2050,7 +2044,7 @@ public sealed partial class NewADAuthenticationPolicySiloCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2091,7 +2085,7 @@ public sealed partial class NewADCentralAccessPolicyCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2132,7 +2126,7 @@ public sealed partial class NewADCentralAccessRuleCommand : ADCmdlet
     public string? ProposedAcl { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? ResourceCondition { get; set; }
@@ -2170,7 +2164,7 @@ public sealed partial class NewADClaimTransformPolicyCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter()]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2220,7 +2214,7 @@ public sealed partial class NewADClaimTypeCommand : ADCmdlet
     public string? Description { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? ID { get; set; }
@@ -2229,7 +2223,7 @@ public sealed partial class NewADClaimTypeCommand : ADCmdlet
     public ADClaimType? Instance { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool IsSingleValued { get; set; }
+    public bool? IsSingleValued { get; set; }
 
     [Parameter()]
     public System.Collections.Hashtable? OtherAttributes { get; set; }
@@ -2238,10 +2232,10 @@ public sealed partial class NewADClaimTypeCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool RestrictValues { get; set; }
+    public bool? RestrictValues { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2270,16 +2264,16 @@ public sealed partial class NewADClaimTypeCommand : ADCmdlet
 public sealed partial class NewADComputerCommand : ADCmdlet
 {
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public System.Security.SecureString? AccountPassword { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AllowReversiblePasswordEncryption { get; set; }
+    public bool? AllowReversiblePasswordEncryption { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ADAuthenticationPolicy? AuthenticationPolicy { get; set; }
@@ -2291,16 +2285,16 @@ public sealed partial class NewADComputerCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool CannotChangePassword { get; set; }
+    public bool? CannotChangePassword { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public System.Security.Cryptography.X509Certificates.X509Certificate[]? Certificates { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ChangePasswordAtLogon { get; set; }
+    public bool? ChangePasswordAtLogon { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter()]
     [Credential]
@@ -2316,7 +2310,7 @@ public sealed partial class NewADComputerCommand : ADCmdlet
     public string? DNSHostName { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? HomePage { get; set; }
@@ -2355,10 +2349,10 @@ public sealed partial class NewADComputerCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool PasswordNeverExpires { get; set; }
+    public bool? PasswordNeverExpires { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool PasswordNotRequired { get; set; }
+    public bool? PasswordNotRequired { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? Path { get; set; }
@@ -2376,7 +2370,7 @@ public sealed partial class NewADComputerCommand : ADCmdlet
     public string[]? ServicePrincipalNames { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? UserPrincipalName { get; set; }
@@ -2384,7 +2378,6 @@ public sealed partial class NewADComputerCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADComputer is not implemented in SambaAD yet.");
 }
 
 // New-ADDCCloneConfigFile: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-addccloneconfigfile?view=windowsserver2025-ps
@@ -2459,7 +2452,7 @@ public sealed partial class NewADFineGrainedPasswordPolicyCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ComplexityEnabled { get; set; }
+    public bool? ComplexityEnabled { get; set; }
 
     [Parameter()]
     [Credential]
@@ -2508,10 +2501,10 @@ public sealed partial class NewADFineGrainedPasswordPolicyCommand : ADCmdlet
     public int Precedence { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ReversibleEncryptionEnabled { get; set; }
+    public bool? ReversibleEncryptionEnabled { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2575,7 +2568,6 @@ public sealed partial class NewADGroupCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADGroup is not implemented in SambaAD yet.");
 }
 
 // New-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adobject?view=windowsserver2025-ps
@@ -2611,7 +2603,7 @@ public sealed partial class NewADObjectCommand : ADCmdlet
     public string? Path { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2622,7 +2614,6 @@ public sealed partial class NewADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADObject is not implemented in SambaAD yet.");
 }
 
 // New-ADOrganizationalUnit: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adorganizationalunit?view=windowsserver2025-ps
@@ -2670,7 +2661,7 @@ public sealed partial class NewADOrganizationalUnitCommand : ADCmdlet
     public string? PostalCode { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -2684,7 +2675,6 @@ public sealed partial class NewADOrganizationalUnitCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADOrganizationalUnit is not implemented in SambaAD yet.");
 }
 
 // New-ADReplicationSite: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adreplicationsite?view=windowsserver2025-ps
@@ -2695,10 +2685,10 @@ public sealed partial class NewADReplicationSiteCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AutomaticInterSiteTopologyGenerationEnabled { get; set; }
+    public bool? AutomaticInterSiteTopologyGenerationEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AutomaticTopologyGenerationEnabled { get; set; }
+    public bool? AutomaticTopologyGenerationEnabled { get; set; }
 
     [Parameter()]
     [Credential]
@@ -2726,49 +2716,49 @@ public sealed partial class NewADReplicationSiteCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool RedundantServerTopologyEnabled { get; set; }
+    public bool? RedundantServerTopologyEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ActiveDirectorySchedule? ReplicationSchedule { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ScheduleHashingEnabled { get; set; }
+    public bool? ScheduleHashingEnabled { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TopologyCleanupEnabled { get; set; }
+    public bool? TopologyCleanupEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TopologyDetectStaleEnabled { get; set; }
+    public bool? TopologyDetectStaleEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TopologyMinimumHopsEnabled { get; set; }
+    public bool? TopologyMinimumHopsEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool UniversalGroupCachingEnabled { get; set; }
+    public bool? UniversalGroupCachingEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ADReplicationSite? UniversalGroupCachingRefreshSite { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool WindowsServer2000BridgeheadSelectionMethodEnabled { get; set; }
+    public bool? WindowsServer2000BridgeheadSelectionMethodEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool WindowsServer2000KCCISTGSelectionBehaviorEnabled { get; set; }
+    public bool? WindowsServer2000KCCISTGSelectionBehaviorEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool WindowsServer2003KCCBehaviorEnabled { get; set; }
+    public bool? WindowsServer2003KCCBehaviorEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool WindowsServer2003KCCIgnoreScheduleEnabled { get; set; }
+    public bool? WindowsServer2003KCCIgnoreScheduleEnabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool WindowsServer2003KCCSiteLinkBridgingEnabled { get; set; }
+    public bool? WindowsServer2003KCCSiteLinkBridgingEnabled { get; set; }
 
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
@@ -2929,7 +2919,7 @@ public sealed partial class NewADResourcePropertyCommand : ADCmdlet
     public string? DisplayName { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? ID { get; set; }
@@ -2938,7 +2928,7 @@ public sealed partial class NewADResourcePropertyCommand : ADCmdlet
     public ADResourceProperty? Instance { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool IsSecured { get; set; }
+    public bool? IsSecured { get; set; }
 
     [Parameter()]
     public System.Collections.Hashtable? OtherAttributes { get; set; }
@@ -2947,7 +2937,7 @@ public sealed partial class NewADResourcePropertyCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(Mandatory = true, ValueFromPipelineByPropertyName = true)]
     public ADResourcePropertyValueType? ResourcePropertyValueType { get; set; }
@@ -2991,7 +2981,7 @@ public sealed partial class NewADResourcePropertyListCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -3013,10 +3003,10 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
     public string? DNSHostName { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ADAuthenticationPolicy? AuthenticationPolicy { get; set; }
@@ -3031,7 +3021,7 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
     public string[]? Certificates { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true, ParameterSetName = "Group")]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter()]
     [Credential]
@@ -3044,7 +3034,7 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
     public string? DisplayName { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? HomePage { get; set; }
@@ -3086,7 +3076,7 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
     public string[]? ServicePrincipalNames { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true, ParameterSetName = "RestrictedToSingleComputer")]
     public System.Security.SecureString? AccountPassword { get; set; }
@@ -3108,16 +3098,16 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
 public sealed partial class NewADUserCommand : ADCmdlet
 {
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public System.Security.SecureString? AccountPassword { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool AllowReversiblePasswordEncryption { get; set; }
+    public bool? AllowReversiblePasswordEncryption { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public ADAuthenticationPolicy? AuthenticationPolicy { get; set; }
@@ -3129,13 +3119,13 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool CannotChangePassword { get; set; }
+    public bool? CannotChangePassword { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public System.Security.Cryptography.X509Certificates.X509Certificate[]? Certificates { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool ChangePasswordAtLogon { get; set; }
+    public bool? ChangePasswordAtLogon { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? City { get; set; }
@@ -3144,7 +3134,7 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public string? Company { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? Country { get; set; }
@@ -3175,7 +3165,7 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public string? EmployeeNumber { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? Fax { get; set; }
@@ -3235,10 +3225,10 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool PasswordNeverExpires { get; set; }
+    public bool? PasswordNeverExpires { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool PasswordNotRequired { get; set; }
+    public bool? PasswordNotRequired { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? Path { get; set; }
@@ -3268,7 +3258,7 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public string[]? ServicePrincipalNames { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool SmartcardLogonRequired { get; set; }
+    public bool? SmartcardLogonRequired { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? State { get; set; }
@@ -3283,7 +3273,7 @@ public sealed partial class NewADUserCommand : ADCmdlet
     public string? Title { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(ValueFromPipelineByPropertyName = true)]
     public string? Type { get; set; }
@@ -3294,7 +3284,6 @@ public sealed partial class NewADUserCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADUser is not implemented in SambaAD yet.");
 }
 
 // Remove-ADAuthenticationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adauthenticationpolicy?view=windowsserver2025-ps
@@ -3490,7 +3479,6 @@ public sealed partial class RemoveADComputerCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADComputer is not implemented in SambaAD yet.");
 }
 
 // Remove-ADComputerServiceAccount: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adcomputerserviceaccount?view=windowsserver2025-ps
@@ -3636,7 +3624,6 @@ public sealed partial class RemoveADGroupCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADGroup is not implemented in SambaAD yet.");
 }
 
 // Remove-ADGroupMember: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adgroupmember?view=windowsserver2025-ps
@@ -3671,7 +3658,6 @@ public sealed partial class RemoveADGroupMemberCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADGroupMember is not implemented in SambaAD yet.");
 }
 
 // Remove-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adobject?view=windowsserver2025-ps
@@ -3703,7 +3689,6 @@ public sealed partial class RemoveADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADObject is not implemented in SambaAD yet.");
 }
 
 // Remove-ADOrganizationalUnit: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adorganizationalunit?view=windowsserver2025-ps
@@ -3732,7 +3717,6 @@ public sealed partial class RemoveADOrganizationalUnitCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADOrganizationalUnit is not implemented in SambaAD yet.");
 }
 
 // Remove-ADPrincipalGroupMembership: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adprincipalgroupmembership?view=windowsserver2025-ps
@@ -3764,7 +3748,6 @@ public sealed partial class RemoveADPrincipalGroupMembershipCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADPrincipalGroupMembership is not implemented in SambaAD yet.");
 }
 
 // Remove-ADReplicationSite: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adreplicationsite?view=windowsserver2025-ps
@@ -3983,7 +3966,6 @@ public sealed partial class RemoveADUserCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADUser is not implemented in SambaAD yet.");
 }
 
 // Rename-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/rename-adobject?view=windowsserver2025-ps
@@ -4015,7 +3997,6 @@ public sealed partial class RenameADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Rename-ADObject is not implemented in SambaAD yet.");
 }
 
 // Reset-ADServiceAccountMigration: https://learn.microsoft.com/en-us/powershell/module/activedirectory/reset-adserviceaccountmigration?view=windowsserver2025-ps
@@ -4173,7 +4154,7 @@ public sealed partial class SearchADAccountCommand : ADCmdlet
 
     [Parameter(ParameterSetName = "AccountExpiring")]
     [Parameter(ParameterSetName = "AccountInactive")]
-    public DateTime DateTime { get; set; }
+    public DateTime? DateTime { get; set; }
 
     [Parameter(ParameterSetName = "AccountExpiring")]
     [Parameter(ParameterSetName = "AccountInactive")]
@@ -4233,35 +4214,35 @@ public sealed partial class SetADAccountAuthenticationPolicySiloCommand : ADCmdl
 public sealed partial class SetADAccountControlCommand : ADCmdlet
 {
     [Parameter()]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter()]
-    public bool AllowReversiblePasswordEncryption { get; set; }
+    public bool? AllowReversiblePasswordEncryption { get; set; }
 
     [Parameter()]
     public ADAuthType AuthType { get; set; }
 
     [Parameter()]
-    public bool CannotChangePassword { get; set; }
+    public bool? CannotChangePassword { get; set; }
 
     [Parameter()]
     [Credential]
     public PSCredential? Credential { get; set; }
 
     [Parameter()]
-    public bool DoesNotRequirePreAuth { get; set; }
+    public bool? DoesNotRequirePreAuth { get; set; }
 
     [Parameter()]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter()]
-    public bool HomedirRequired { get; set; }
+    public bool? HomedirRequired { get; set; }
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true)]
     public ADAccount? Identity { get; set; }
 
     [Parameter()]
-    public bool MNSLogonAccount { get; set; }
+    public bool? MNSLogonAccount { get; set; }
 
     [Parameter()]
     public string? Partition { get; set; }
@@ -4270,27 +4251,26 @@ public sealed partial class SetADAccountControlCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter()]
-    public bool PasswordNeverExpires { get; set; }
+    public bool? PasswordNeverExpires { get; set; }
 
     [Parameter()]
-    public bool PasswordNotRequired { get; set; }
+    public bool? PasswordNotRequired { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
 
     [Parameter()]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter()]
-    public bool TrustedToAuthForDelegation { get; set; }
+    public bool? TrustedToAuthForDelegation { get; set; }
 
     [Parameter()]
-    public bool UseDESKeyOnly { get; set; }
+    public bool? UseDESKeyOnly { get; set; }
 
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADAccountControl is not implemented in SambaAD yet.");
 }
 
 // Set-ADAccountExpiration: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adaccountexpiration?view=windowsserver2025-ps
@@ -4305,7 +4285,7 @@ public sealed partial class SetADAccountExpirationCommand : ADCmdlet
     public PSCredential? Credential { get; set; }
 
     [Parameter(Position = 2)]
-    public DateTime DateTime { get; set; }
+    public DateTime? DateTime { get; set; }
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true)]
     public ADAccount? Identity { get; set; }
@@ -4325,7 +4305,6 @@ public sealed partial class SetADAccountExpirationCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADAccountExpiration is not implemented in SambaAD yet.");
 }
 
 // Set-ADAccountPassword: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adaccountpassword?view=windowsserver2025-ps
@@ -4363,7 +4342,6 @@ public sealed partial class SetADAccountPasswordCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADAccountPassword is not implemented in SambaAD yet.");
 }
 
 // Set-ADAuthenticationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adauthenticationpolicy?view=windowsserver2025-ps
@@ -4396,13 +4374,13 @@ public sealed partial class SetADAuthenticationPolicyCommand : ADCmdlet
     public string? Description { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enforce { get; set; }
+    public bool? Enforce { get; set; }
 
     [Parameter()]
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -4423,7 +4401,7 @@ public sealed partial class SetADAuthenticationPolicyCommand : ADCmdlet
     public string? ServiceAllowedToAuthenticateTo { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ServiceAllowedNTLMNetworkAuthentication { get; set; }
+    public bool? ServiceAllowedNTLMNetworkAuthentication { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public int ServiceTGTLifetimeMins { get; set; }
@@ -4435,7 +4413,7 @@ public sealed partial class SetADAuthenticationPolicyCommand : ADCmdlet
     public string? UserAllowedToAuthenticateTo { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool UserAllowedNTLMNetworkAuthentication { get; set; }
+    public bool? UserAllowedNTLMNetworkAuthentication { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public int UserTGTLifetimeMins { get; set; }
@@ -4476,13 +4454,13 @@ public sealed partial class SetADAuthenticationPolicySiloCommand : ADCmdlet
     public string? Description { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enforce { get; set; }
+    public bool? Enforce { get; set; }
 
     [Parameter()]
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -4535,7 +4513,7 @@ public sealed partial class SetADCentralAccessPolicyCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -4588,7 +4566,7 @@ public sealed partial class SetADCentralAccessRuleCommand : ADCmdlet
     public string? ProposedAcl { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -4693,7 +4671,7 @@ public sealed partial class SetADClaimTransformPolicyCommand : ADCmdlet
     [Parameter(ParameterSetName = "Identity")]
     [Parameter(ParameterSetName = "AllowAll")]
     [Parameter(ParameterSetName = "AllowAllExcept")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "DenyAllExcept")]
     [Parameter(ParameterSetName = "DenyAll")]
@@ -4784,7 +4762,7 @@ public sealed partial class SetADClaimTypeCommand : ADCmdlet
     [Parameter(ParameterSetName = "SourceTransformPolicy")]
     [Parameter(ParameterSetName = "SourceAttribute")]
     [Parameter(ParameterSetName = "SourceOID")]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter()]
     public SwitchParameter PassThru { get; set; }
@@ -4793,7 +4771,7 @@ public sealed partial class SetADClaimTypeCommand : ADCmdlet
     [Parameter(ParameterSetName = "SourceTransformPolicy")]
     [Parameter(ParameterSetName = "SourceAttribute")]
     [Parameter(ParameterSetName = "SourceOID")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     [Parameter(ParameterSetName = "SourceTransformPolicy")]
@@ -4811,7 +4789,7 @@ public sealed partial class SetADClaimTypeCommand : ADCmdlet
     [Parameter(ParameterSetName = "SourceTransformPolicy")]
     [Parameter(ParameterSetName = "SourceAttribute")]
     [Parameter(ParameterSetName = "SourceOID")]
-    public bool RestrictValues { get; set; }
+    public bool? RestrictValues { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -4847,16 +4825,16 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     public ADComputer? Identity { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Add { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AllowReversiblePasswordEncryption { get; set; }
+    public bool? AllowReversiblePasswordEncryption { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public ADAuthenticationPolicy? AuthenticationPolicy { get; set; }
@@ -4868,19 +4846,19 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool CannotChangePassword { get; set; }
+    public bool? CannotChangePassword { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Certificates { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ChangePasswordAtLogon { get; set; }
+    public bool? ChangePasswordAtLogon { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string[]? Clear { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter()]
     [Credential]
@@ -4896,7 +4874,7 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     public string? DNSHostName { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? HomePage { get; set; }
@@ -4929,10 +4907,10 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool PasswordNeverExpires { get; set; }
+    public bool? PasswordNeverExpires { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool PasswordNotRequired { get; set; }
+    public bool? PasswordNotRequired { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public ADPrincipal[]? PrincipalsAllowedToDelegateToAccount { get; set; }
@@ -4953,7 +4931,7 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     public System.Collections.Hashtable? ServicePrincipalNames { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? UserPrincipalName { get; set; }
@@ -4964,7 +4942,6 @@ public sealed partial class SetADComputerCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADComputer is not implemented in SambaAD yet.");
 }
 
 // Set-ADDefaultDomainPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-addefaultdomainpasswordpolicy?view=windowsserver2025-ps
@@ -4975,7 +4952,7 @@ public sealed partial class SetADDefaultDomainPasswordPolicyCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter()]
-    public bool ComplexityEnabled { get; set; }
+    public bool? ComplexityEnabled { get; set; }
 
     [Parameter()]
     [Credential]
@@ -5009,7 +4986,7 @@ public sealed partial class SetADDefaultDomainPasswordPolicyCommand : ADCmdlet
     public int PasswordHistoryCount { get; set; }
 
     [Parameter()]
-    public bool ReversibleEncryptionEnabled { get; set; }
+    public bool? ReversibleEncryptionEnabled { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -5053,7 +5030,7 @@ public sealed partial class SetADDomainCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter()]
-    public bool PublicKeyRequiredPasswordRolling { get; set; }
+    public bool? PublicKeyRequiredPasswordRolling { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5119,7 +5096,7 @@ public sealed partial class SetADFineGrainedPasswordPolicyCommand : ADCmdlet
     public string[]? Clear { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ComplexityEnabled { get; set; }
+    public bool? ComplexityEnabled { get; set; }
 
     [Parameter()]
     [Credential]
@@ -5159,7 +5136,7 @@ public sealed partial class SetADFineGrainedPasswordPolicyCommand : ADCmdlet
     public int Precedence { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5168,7 +5145,7 @@ public sealed partial class SetADFineGrainedPasswordPolicyCommand : ADCmdlet
     public System.Collections.Hashtable? Replace { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ReversibleEncryptionEnabled { get; set; }
+    public bool? ReversibleEncryptionEnabled { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
@@ -5305,7 +5282,6 @@ public sealed partial class SetADGroupCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADGroup is not implemented in SambaAD yet.");
 }
 
 // Set-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adobject?view=windowsserver2025-ps
@@ -5341,7 +5317,7 @@ public sealed partial class SetADObjectCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5358,7 +5334,6 @@ public sealed partial class SetADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADObject is not implemented in SambaAD yet.");
 }
 
 // Set-ADOrganizationalUnit: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adorganizationalunit?view=windowsserver2025-ps
@@ -5406,7 +5381,7 @@ public sealed partial class SetADOrganizationalUnitCommand : ADCmdlet
     public string? PostalCode { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5429,7 +5404,6 @@ public sealed partial class SetADOrganizationalUnitCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADOrganizationalUnit is not implemented in SambaAD yet.");
 }
 
 // Set-ADReplicationConnection: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adreplicationconnection?view=windowsserver2025-ps
@@ -5493,10 +5467,10 @@ public sealed partial class SetADReplicationSiteCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AutomaticInterSiteTopologyGenerationEnabled { get; set; }
+    public bool? AutomaticInterSiteTopologyGenerationEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AutomaticTopologyGenerationEnabled { get; set; }
+    public bool? AutomaticTopologyGenerationEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string[]? Clear { get; set; }
@@ -5518,10 +5492,10 @@ public sealed partial class SetADReplicationSiteCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool RedundantServerTopologyEnabled { get; set; }
+    public bool? RedundantServerTopologyEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5533,40 +5507,40 @@ public sealed partial class SetADReplicationSiteCommand : ADCmdlet
     public ActiveDirectorySchedule? ReplicationSchedule { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ScheduleHashingEnabled { get; set; }
+    public bool? ScheduleHashingEnabled { get; set; }
 
     [Parameter()]
     public string? Server { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TopologyCleanupEnabled { get; set; }
+    public bool? TopologyCleanupEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TopologyDetectStaleEnabled { get; set; }
+    public bool? TopologyDetectStaleEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TopologyMinimumHopsEnabled { get; set; }
+    public bool? TopologyMinimumHopsEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool UniversalGroupCachingEnabled { get; set; }
+    public bool? UniversalGroupCachingEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public ADReplicationSite? UniversalGroupCachingRefreshSite { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool WindowsServer2000BridgeheadSelectionMethodEnabled { get; set; }
+    public bool? WindowsServer2000BridgeheadSelectionMethodEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool WindowsServer2000KCCISTGSelectionBehaviorEnabled { get; set; }
+    public bool? WindowsServer2000KCCISTGSelectionBehaviorEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool WindowsServer2003KCCBehaviorEnabled { get; set; }
+    public bool? WindowsServer2003KCCBehaviorEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool WindowsServer2003KCCIgnoreScheduleEnabled { get; set; }
+    public bool? WindowsServer2003KCCIgnoreScheduleEnabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool WindowsServer2003KCCSiteLinkBridgingEnabled { get; set; }
+    public bool? WindowsServer2003KCCSiteLinkBridgingEnabled { get; set; }
 
     [Parameter(Mandatory = true, ParameterSetName = "Instance")]
     public ADReplicationSite? Instance { get; set; }
@@ -5760,13 +5734,13 @@ public sealed partial class SetADResourcePropertyCommand : ADCmdlet
     public string? DisplayName { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter()]
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5819,7 +5793,7 @@ public sealed partial class SetADResourcePropertyListCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ProtectedFromAccidentalDeletion { get; set; }
+    public bool? ProtectedFromAccidentalDeletion { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Remove { get; set; }
@@ -5847,10 +5821,10 @@ public sealed partial class SetADServiceAccountCommand : ADCmdlet
     public ADServiceAccount? Identity { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Add { get; set; }
@@ -5871,7 +5845,7 @@ public sealed partial class SetADServiceAccountCommand : ADCmdlet
     public string[]? Clear { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter()]
     [Credential]
@@ -5887,7 +5861,7 @@ public sealed partial class SetADServiceAccountCommand : ADCmdlet
     public string? DNSHostName { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? HomePage { get; set; }
@@ -5923,7 +5897,7 @@ public sealed partial class SetADServiceAccountCommand : ADCmdlet
     public System.Collections.Hashtable? ServicePrincipalNames { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(Mandatory = true, ParameterSetName = "Instance")]
     public ADServiceAccount? Instance { get; set; }
@@ -5942,16 +5916,16 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public ADUser? Identity { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public DateTime AccountExpirationDate { get; set; }
+    public DateTime? AccountExpirationDate { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AccountNotDelegated { get; set; }
+    public bool? AccountNotDelegated { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Add { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool AllowReversiblePasswordEncryption { get; set; }
+    public bool? AllowReversiblePasswordEncryption { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public ADAuthenticationPolicy? AuthenticationPolicy { get; set; }
@@ -5963,13 +5937,13 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public ADAuthType AuthType { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool CannotChangePassword { get; set; }
+    public bool? CannotChangePassword { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public System.Collections.Hashtable? Certificates { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool ChangePasswordAtLogon { get; set; }
+    public bool? ChangePasswordAtLogon { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? City { get; set; }
@@ -5981,7 +5955,7 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public string? Company { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool CompoundIdentitySupported { get; set; }
+    public bool? CompoundIdentitySupported { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? Country { get; set; }
@@ -6012,7 +5986,7 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public string? EmployeeNumber { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool Enabled { get; set; }
+    public bool? Enabled { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? Fax { get; set; }
@@ -6066,10 +6040,10 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public SwitchParameter PassThru { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool PasswordNeverExpires { get; set; }
+    public bool? PasswordNeverExpires { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool PasswordNotRequired { get; set; }
+    public bool? PasswordNotRequired { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? POBox { get; set; }
@@ -6102,7 +6076,7 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public System.Collections.Hashtable? ServicePrincipalNames { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool SmartcardLogonRequired { get; set; }
+    public bool? SmartcardLogonRequired { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? State { get; set; }
@@ -6117,7 +6091,7 @@ public sealed partial class SetADUserCommand : ADCmdlet
     public string? Title { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
-    public bool TrustedForDelegation { get; set; }
+    public bool? TrustedForDelegation { get; set; }
 
     [Parameter(ParameterSetName = "Identity")]
     public string? UserPrincipalName { get; set; }
@@ -6128,7 +6102,6 @@ public sealed partial class SetADUserCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADUser is not implemented in SambaAD yet.");
 }
 
 // Show-ADAuthenticationPolicyExpression: https://learn.microsoft.com/en-us/powershell/module/activedirectory/show-adauthenticationpolicyexpression?view=windowsserver2025-ps
@@ -6315,5 +6288,4 @@ public sealed partial class UnlockADAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Unlock-ADAccount is not implemented in SambaAD yet.");
 }
