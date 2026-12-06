@@ -65,6 +65,7 @@ public abstract partial class ADCmdlet
     {
         "Identity", "Instance", "Server", "Credential", "AuthType", "PassThru", "Partition", "Add", "Remove",
         "Replace", "Clear", "Path", "Name", "Type", "AccountPassword", "OtherAttributes", "WhatIf", "Confirm",
+        "RestrictToSingleComputer", "RestrictToOutboundAuthenticationOnly", "CreateDelegatedServiceAccount",
         "Verbose", "Debug", "ErrorAction", "WarningAction", "InformationAction", "ProgressAction", "ErrorVariable",
         "WarningVariable", "InformationVariable", "OutVariable", "OutBuffer", "PipelineVariable",
     };
@@ -86,6 +87,49 @@ public abstract partial class ADCmdlet
     };
 
     private static readonly ConcurrentDictionary<string, string> AttributeSyntaxes = new(StringComparer.OrdinalIgnoreCase);
+
+    // How a password policy setting is stored.
+    protected enum PolicyValue
+    {
+        // A Boolean: an attribute of its own on a password settings object,
+        // a bit of pwdProperties on the domain.
+        Flag,
+        // A period, as a negative count of 100 nanoseconds.
+        Period,
+        // A period where zero means never, stored as the smallest 64-bit
+        // value ("setting MaxPwdAge to 0 will convert it to never").
+        MaxAge,
+        // A number.
+        Count,
+    }
+
+    // The password and lockout settings, by the parameter and property name
+    // the Windows module gives them: the attribute of a password settings
+    // object, the attribute of the domain, and the pwdProperties bit of a
+    // flag (DOMAIN_PASSWORD_COMPLEX, DOMAIN_PASSWORD_STORE_CLEARTEXT).
+    protected static readonly Dictionary<string, (string Pso, string Domain, PolicyValue Kind, int Bit)> PolicySettings =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ComplexityEnabled"] = ("msDS-PasswordComplexityEnabled", "pwdProperties", PolicyValue.Flag, 0x1),
+            ["ReversibleEncryptionEnabled"] = ("msDS-PasswordReversibleEncryptionEnabled", "pwdProperties", PolicyValue.Flag, 0x10),
+            ["LockoutDuration"] = ("msDS-LockoutDuration", "lockoutDuration", PolicyValue.Period, 0),
+            ["LockoutObservationWindow"] = ("msDS-LockoutObservationWindow", "lockOutObservationWindow", PolicyValue.Period, 0),
+            ["LockoutThreshold"] = ("msDS-LockoutThreshold", "lockoutThreshold", PolicyValue.Count, 0),
+            ["MaxPasswordAge"] = ("msDS-MaximumPasswordAge", "maxPwdAge", PolicyValue.MaxAge, 0),
+            ["MinPasswordAge"] = ("msDS-MinimumPasswordAge", "minPwdAge", PolicyValue.Period, 0),
+            ["MinPasswordLength"] = ("msDS-MinimumPasswordLength", "minPwdLength", PolicyValue.Count, 0),
+            ["PasswordHistoryCount"] = ("msDS-PasswordHistoryLength", "pwdHistoryLength", PolicyValue.Count, 0),
+        };
+
+    // A password policy value as its attribute stores it; a flag as TRUE or
+    // FALSE, as a password settings object holds it.
+    protected static string PolicyText(string name, PolicyValue kind, object value) => kind switch
+    {
+        PolicyValue.Flag => AsBool(name, value) ? "TRUE" : "FALSE",
+        PolicyValue.Count => Converted<int>(name, value).ToString(CultureInfo.InvariantCulture),
+        PolicyValue.MaxAge when Converted<TimeSpan>(name, value) == TimeSpan.Zero => long.MinValue.ToString(CultureInfo.InvariantCulture),
+        _ => (-Converted<TimeSpan>(name, value).Ticks).ToString(CultureInfo.InvariantCulture),
+    };
 
     // What one write does to an object: attribute changes in order, the
     // userAccountControl bits to set and clear, and the edits that need the
@@ -174,12 +218,13 @@ public abstract partial class ADCmdlet
     }
 
     // The default parent of a type's new objects: a well-known container of
-    // the domain (Users, Computers), or the domain itself.
+    // the domain (Users, Computers, Managed Service Accounts), from
+    // wellKnownObjects or otherWellKnownObjects, or the domain itself.
     protected string WellKnownContainer(string guid)
     {
         string domain = DefaultNamingContext;
-        var root = ReadEntry(domain, new[] { "wellKnownObjects" });
-        foreach (string value in Strings(root, "wellKnownObjects"))
+        var root = ReadEntry(domain, new[] { "wellKnownObjects", "otherWellKnownObjects" });
+        foreach (string value in Strings(root, "wellKnownObjects").Concat(Strings(root, "otherWellKnownObjects")))
         {
             string[] parts = value.Split(':', 4);
             if (parts.Length == 4 && parts[2].Equals(guid, StringComparison.OrdinalIgnoreCase))
@@ -192,6 +237,7 @@ public abstract partial class ADCmdlet
 
     protected const string UsersContainerGuid = "A9D1CA15768811D1ADED00C04FD8D5CD";
     protected const string ComputersContainerGuid = "AA312825768811D1ADED00C04FD8D5CD";
+    protected const string ManagedServiceAccountsContainerGuid = "1EB93889E40C45DF9F0C64D23BBB6237";
 
     // The values a PowerShell value stands for: none for $null or an empty
     // collection, each element of a collection, else the value itself.
@@ -296,6 +342,10 @@ public abstract partial class ADCmdlet
                 continue;
             }
             object? value = Unwrap(raw);
+            if (type == ADTypes.FineGrainedPasswordPolicy && ApplyPolicyProperty(plan, name, value))
+            {
+                continue;
+            }
             if (TextAttributes.TryGetValue(name, out string? attribute))
             {
                 if (name.Equals("StreetAddress", StringComparison.OrdinalIgnoreCase) && type == ADTypes.OrganizationalUnit)
@@ -361,6 +411,18 @@ public abstract partial class ADCmdlet
                         ? Array.Empty<DirectoryValue>()
                         : new[] { DirectoryValue.Of(SecurityDescriptor.ForDelegation(sids).ToBytes()) });
                     break;
+                case "principalsallowedtoretrievemanagedpassword":
+                    // The same descriptor form, in msDS-GroupMSAMembership:
+                    // the principals given are allowed to read the password.
+                    var readers = Enumerate(value).Select(p => SidOfPrincipal(p)).ToList();
+                    plan.Replace("msDS-GroupMSAMembership", readers.Count == 0
+                        ? Array.Empty<DirectoryValue>()
+                        : new[] { DirectoryValue.Of(SecurityDescriptor.ForDelegation(readers).ToBytes()) });
+                    break;
+                case "managedpasswordintervalindays":
+                    plan.Replace("msDS-ManagedPasswordInterval", value == null ? Array.Empty<DirectoryValue>()
+                        : new[] { DirectoryValue.Of(Converted<int>(name, value).ToString(CultureInfo.InvariantCulture)) });
+                    break;
                 case "serviceprincipalnames":
                     ApplyListParameter(plan, "servicePrincipalName", value);
                     break;
@@ -398,9 +460,34 @@ public abstract partial class ADCmdlet
         }
     }
 
+    // A property of a password settings object: a password or lockout
+    // setting, the precedence, or the principals it applies to. False for a
+    // name that is none of them.
+    private bool ApplyPolicyProperty(WritePlan plan, string name, object? value)
+    {
+        if (PolicySettings.TryGetValue(name, out var setting))
+        {
+            plan.Replace(setting.Pso, value == null ? Array.Empty<DirectoryValue>()
+                : new[] { DirectoryValue.Of(PolicyText(name, setting.Kind, value)) });
+            return true;
+        }
+        if (name.Equals("Precedence", StringComparison.OrdinalIgnoreCase))
+        {
+            plan.Replace("msDS-PasswordSettingsPrecedence", value == null ? Array.Empty<DirectoryValue>()
+                : new[] { DirectoryValue.Of(PolicyText(name, PolicyValue.Count, value)) });
+            return true;
+        }
+        if (name.Equals("AppliesTo", StringComparison.OrdinalIgnoreCase))
+        {
+            plan.Replace("msDS-PSOAppliesTo", DistinguishedNames(ADTypes.Principal, value));
+            return true;
+        }
+        return false;
+    }
+
     // A list parameter: the values of New-, or the Add, Remove and Replace
     // table of Set-, $null clearing the attribute.
-    private void ApplyListParameter(WritePlan plan, string attribute, object? value)
+    protected void ApplyListParameter(WritePlan plan, string attribute, object? value)
     {
         if (value is Hashtable table)
         {
@@ -423,7 +510,7 @@ public abstract partial class ADCmdlet
     }
 
     // A Boolean given as a Boolean, or as its text through -Instance.
-    private static bool AsBool(string name, object value) => value switch
+    protected static bool AsBool(string name, object value) => value switch
     {
         bool flag => flag,
         string text when bool.TryParse(text, out bool parsed) => parsed,
@@ -432,7 +519,7 @@ public abstract partial class ADCmdlet
 
     // A value converted to the type a property holds, as PowerShell converts
     // it, or an ArgumentException.
-    private static T Converted<T>(string name, object value)
+    protected static T Converted<T>(string name, object value)
     {
         try
         {
@@ -444,7 +531,7 @@ public abstract partial class ADCmdlet
         }
     }
 
-    private static IEnumerable<object> Enumerate(object? value)
+    protected static IEnumerable<object> Enumerate(object? value)
     {
         value = Unwrap(value);
         if (value == null)
@@ -466,7 +553,7 @@ public abstract partial class ADCmdlet
     }
 
     // The distinguished names of the objects of a type the values name.
-    private IReadOnlyList<DirectoryValue> DistinguishedNames(ADType type, object? value) =>
+    protected IReadOnlyList<DirectoryValue> DistinguishedNames(ADType type, object? value) =>
         Enumerate(value).Select(v => DirectoryValue.Of(DistinguishedNameOf(type, v as ADEntity ?? new ADEntity(v.ToString() ?? ""), null)))
                         .ToList();
 
@@ -497,7 +584,7 @@ public abstract partial class ADCmdlet
     }
 
     // The SID of the principal a value names.
-    private SecurityIdentifier SidOfPrincipal(object value)
+    protected SecurityIdentifier SidOfPrincipal(object value)
     {
         var identity = value as ADEntity ?? new ADEntity(value.ToString() ?? "");
         if (identity.IdentitySid != null && identity.IdentityDistinguishedName == null)

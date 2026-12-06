@@ -138,6 +138,14 @@ public enum ADPartnerType
     Outbound = 2,
 }
 
+public enum ADResultantPasswordReplicationPolicy
+{
+    Allow = 1,
+    DenyExplicit = 0,
+    DenyImplicit = 2,
+    Unknown = -1,
+}
+
 public enum ADScopeType
 {
     Domain = 0,

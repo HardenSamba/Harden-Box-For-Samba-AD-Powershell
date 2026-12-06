@@ -359,16 +359,6 @@ public class ADResourcePropertyValueType : ADObject
     public ADResourcePropertyValueType(ADEntity identity) : base(identity) { }
 }
 
-// A ADResultantPasswordReplicationPolicy of the directory, or an identity naming one.
-public class ADResultantPasswordReplicationPolicy : ADObject
-{
-    public ADResultantPasswordReplicationPolicy() { }
-    public ADResultantPasswordReplicationPolicy(string identity) : base(identity) { }
-    public ADResultantPasswordReplicationPolicy(Guid guid) : base(guid) { }
-    public ADResultantPasswordReplicationPolicy(SecurityIdentifier sid) : base(sid) { }
-    public ADResultantPasswordReplicationPolicy(ADEntity identity) : base(identity) { }
-}
-
 // A ADRootDSE of the directory, or an identity naming one.
 public class ADRootDSE : ADEntity
 {

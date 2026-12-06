@@ -69,7 +69,6 @@ public sealed partial class AddADComputerServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Add-ADComputerServiceAccount is not implemented in SambaAD yet.");
 }
 
 // Add-ADDomainControllerPasswordReplicationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-addomaincontrollerpasswordreplicationpolicy?view=windowsserver2025-ps
@@ -98,7 +97,6 @@ public sealed partial class AddADDomainControllerPasswordReplicationPolicyComman
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Add-ADDomainControllerPasswordReplicationPolicy is not implemented in SambaAD yet.");
 }
 
 // Add-ADFineGrainedPasswordPolicySubject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-adfinegrainedpasswordpolicysubject?view=windowsserver2025-ps
@@ -130,7 +128,6 @@ public sealed partial class AddADFineGrainedPasswordPolicySubjectCommand : ADCmd
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Add-ADFineGrainedPasswordPolicySubject is not implemented in SambaAD yet.");
 }
 
 // Add-ADGroupMember: https://learn.microsoft.com/en-us/powershell/module/activedirectory/add-adgroupmember?view=windowsserver2025-ps
@@ -487,7 +484,6 @@ public sealed partial class GetADAccountResultantPasswordReplicationPolicyComman
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADAccountResultantPasswordReplicationPolicy is not implemented in SambaAD yet.");
 }
 
 // Get-ADAuthenticationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adauthenticationpolicy?view=windowsserver2025-ps
@@ -931,7 +927,6 @@ public sealed partial class GetADDomainControllerPasswordReplicationPolicyComman
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADDomainControllerPasswordReplicationPolicy is not implemented in SambaAD yet.");
 }
 
 // Get-ADDomainControllerPasswordReplicationPolicyUsage: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-addomaincontrollerpasswordreplicationpolicyusage?view=windowsserver2025-ps
@@ -960,7 +955,6 @@ public sealed partial class GetADDomainControllerPasswordReplicationPolicyUsageC
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADDomainControllerPasswordReplicationPolicyUsage is not implemented in SambaAD yet.");
 }
 
 // Get-ADFineGrainedPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adfinegrainedpasswordpolicy?view=windowsserver2025-ps
@@ -2512,7 +2506,6 @@ public sealed partial class NewADFineGrainedPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADFineGrainedPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // New-ADGroup: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adgroup?view=windowsserver2025-ps
@@ -3090,7 +3083,6 @@ public sealed partial class NewADServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADServiceAccount is not implemented in SambaAD yet.");
 }
 
 // New-ADUser: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-aduser?view=windowsserver2025-ps
@@ -3511,7 +3503,6 @@ public sealed partial class RemoveADComputerServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADComputerServiceAccount is not implemented in SambaAD yet.");
 }
 
 // Remove-ADDomainControllerPasswordReplicationPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-addomaincontrollerpasswordreplicationpolicy?view=windowsserver2025-ps
@@ -3543,7 +3534,6 @@ public sealed partial class RemoveADDomainControllerPasswordReplicationPolicyCom
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADDomainControllerPasswordReplicationPolicy is not implemented in SambaAD yet.");
 }
 
 // Remove-ADFineGrainedPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adfinegrainedpasswordpolicy?view=windowsserver2025-ps
@@ -3566,7 +3556,6 @@ public sealed partial class RemoveADFineGrainedPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADFineGrainedPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // Remove-ADFineGrainedPasswordPolicySubject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adfinegrainedpasswordpolicysubject?view=windowsserver2025-ps
@@ -3598,7 +3587,6 @@ public sealed partial class RemoveADFineGrainedPasswordPolicySubjectCommand : AD
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADFineGrainedPasswordPolicySubject is not implemented in SambaAD yet.");
 }
 
 // Remove-ADGroup: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adgroup?view=windowsserver2025-ps
@@ -3940,7 +3928,6 @@ public sealed partial class RemoveADServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADServiceAccount is not implemented in SambaAD yet.");
 }
 
 // Remove-ADUser: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-aduser?view=windowsserver2025-ps
@@ -4994,7 +4981,6 @@ public sealed partial class SetADDefaultDomainPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADDefaultDomainPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // Set-ADDomain: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-addomain?view=windowsserver2025-ps
@@ -5047,7 +5033,6 @@ public sealed partial class SetADDomainCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADDomain is not implemented in SambaAD yet.");
 }
 
 // Set-ADDomainMode: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-addomainmode?view=windowsserver2025-ps
@@ -5076,7 +5061,6 @@ public sealed partial class SetADDomainModeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADDomainMode is not implemented in SambaAD yet.");
 }
 
 // Set-ADFineGrainedPasswordPolicy: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adfinegrainedpasswordpolicy?view=windowsserver2025-ps
@@ -5156,7 +5140,6 @@ public sealed partial class SetADFineGrainedPasswordPolicyCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADFineGrainedPasswordPolicy is not implemented in SambaAD yet.");
 }
 
 // Set-ADForest: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adforest?view=windowsserver2025-ps
@@ -5188,7 +5171,6 @@ public sealed partial class SetADForestCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADForest is not implemented in SambaAD yet.");
 }
 
 // Set-ADForestMode: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adforestmode?view=windowsserver2025-ps
@@ -5217,7 +5199,6 @@ public sealed partial class SetADForestModeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADForestMode is not implemented in SambaAD yet.");
 }
 
 // Set-ADGroup: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adgroup?view=windowsserver2025-ps
@@ -5905,7 +5886,6 @@ public sealed partial class SetADServiceAccountCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADServiceAccount is not implemented in SambaAD yet.");
 }
 
 // Set-ADUser: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-aduser?view=windowsserver2025-ps

@@ -146,7 +146,9 @@ public static class ADTypes
             Text("UserPrincipalName", "userPrincipalName", true),
             Multi("HostComputers", "msDS-HostServiceAccountBL", true, e => Strings(e, "msDS-HostServiceAccountBL")),
             Text("DNSHostName", "dNSHostName"),
-            Multi("PrincipalsAllowedToRetrieveManagedPassword", "msDS-GroupMSAMembership", false, e => null),
+            Multi("PrincipalsAllowedToRetrieveManagedPassword", "msDS-GroupMSAMembership", false, e => Trustees(e, "msDS-GroupMSAMembership")),
+            Multi("PrincipalsAllowedToDelegateToAccount", "msDS-AllowedToActOnBehalfOfOtherIdentity", false,
+                  e => Trustees(e, "msDS-AllowedToActOnBehalfOfOtherIdentity")),
             Def("ManagedPasswordIntervalInDays", new[] { "msDS-ManagedPasswordInterval" }, false, e => Decoded(e, "msDS-ManagedPasswordInterval")),
         }), accountSuffix: "$");
 
@@ -155,7 +157,7 @@ public static class ADTypes
         ObjectProperties(defaults: true).Concat(new[]
         {
             Multi("AppliesTo", "msDS-PSOAppliesTo", true, e => Strings(e, "msDS-PSOAppliesTo")),
-            Def("ComplexityEnabled", new[] { "msDS-PasswordComplexityEnabled" }, true, e => Decoded(e, "msDS-PasswordComplexityEnabled")),
+            Def("ComplexityEnabled", new[] { "msDS-PasswordComplexityEnabled" }, true, e => Flag(e, "msDS-PasswordComplexityEnabled")),
             Def("LockoutDuration", new[] { "msDS-LockoutDuration" }, true, e => Interval(e, "msDS-LockoutDuration")),
             Def("LockoutObservationWindow", new[] { "msDS-LockoutObservationWindow" }, true, e => Interval(e, "msDS-LockoutObservationWindow")),
             Def("LockoutThreshold", new[] { "msDS-LockoutThreshold" }, true, e => Decoded(e, "msDS-LockoutThreshold")),
@@ -164,7 +166,7 @@ public static class ADTypes
             Def("MinPasswordLength", new[] { "msDS-MinimumPasswordLength" }, true, e => Decoded(e, "msDS-MinimumPasswordLength")),
             Def("PasswordHistoryCount", new[] { "msDS-PasswordHistoryLength" }, true, e => Decoded(e, "msDS-PasswordHistoryLength")),
             Def("Precedence", new[] { "msDS-PasswordSettingsPrecedence" }, true, e => Decoded(e, "msDS-PasswordSettingsPrecedence")),
-            Def("ReversibleEncryptionEnabled", new[] { "msDS-PasswordReversibleEncryptionEnabled" }, true, e => Decoded(e, "msDS-PasswordReversibleEncryptionEnabled")),
+            Def("ReversibleEncryptionEnabled", new[] { "msDS-PasswordReversibleEncryptionEnabled" }, true, e => Flag(e, "msDS-PasswordReversibleEncryptionEnabled")),
             Text("Description", "description"), Text("DisplayName", "displayName"),
         }));
 
@@ -361,6 +363,25 @@ public static class ADTypes
         }
     }
 
+    // The principals a descriptor attribute allows, such as
+    // msDS-GroupMSAMembership, as SIDs: the cmdlet that reads the object
+    // turns them into the principals' distinguished names.
+    private static TrusteeList Trustees(DirectoryEntry entry, string attribute)
+    {
+        var trustees = new TrusteeList();
+        if (entry.ValuesOf(attribute).FirstOrDefault() is byte[] bytes)
+        {
+            try
+            {
+                trustees.AddRange(SecurityDescriptor.Parse(bytes).AllowedTrustees());
+            }
+            catch (Exception exception) when (exception is FormatException or ArgumentException)
+            {
+            }
+        }
+        return trustees;
+    }
+
     private static object? Decoded(DirectoryEntry entry, string attribute)
     {
         var found = entry[attribute];
@@ -370,6 +391,15 @@ public static class ADTypes
         }
         return ValueCodec.Decode(found.Name, found.Syntax, found.Values[0]);
     }
+
+    // A Boolean attribute as a bool: samba-adws does not mark every one of
+    // them with the Boolean syntax, so the text is read here, TRUE or FALSE
+    // in any case.
+    private static object? Flag(DirectoryEntry entry, string attribute) =>
+        entry.FirstString(attribute) is string text
+            ? text.Equals("TRUE", StringComparison.OrdinalIgnoreCase) ? true
+            : text.Equals("FALSE", StringComparison.OrdinalIgnoreCase) ? false : text
+            : null;
 
     private static List<string> Strings(DirectoryEntry entry, string attribute) =>
         entry.ValuesOf(attribute).OfType<string>().ToList();
@@ -463,4 +493,10 @@ public static class ADTypes
         }
         return dn.Substring(equals + 1, Math.Min(end, dn.Length) - equals - 1).Replace("\\", "");
     }
+}
+
+// The SIDs a descriptor attribute allows, before the cmdlet that read them
+// names each principal by its distinguished name.
+public sealed class TrusteeList : List<SecurityIdentifier>
+{
 }

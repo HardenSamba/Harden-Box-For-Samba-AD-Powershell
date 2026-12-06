@@ -34,7 +34,7 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-49 cmdlets work: 21 reads and 28 writes.
+69 cmdlets work: 24 reads and 45 writes.
 
 The typed reads, with the Identity, Filter and LdapFilter parameter sets:
 
@@ -65,6 +65,9 @@ The other reads:
 | `Get-ADFineGrainedPasswordPolicySubject` | `ADPrincipal` | `msDS-PSOAppliesTo` of the policy |
 | `Get-ADUserResultantPasswordPolicy` | `ADFineGrainedPasswordPolicy` | `msDS-ResultantPSO` of the user; nothing when the domain policy applies |
 | `Get-ADComputerServiceAccount` | `ADServiceAccount` | `msDS-HostServiceAccount` of the computer |
+| `Get-ADDomainControllerPasswordReplicationPolicy` | `ADPrincipal` | `msDS-RevealOnDemandGroup` of the read-only controller's computer account, or with `-Denied` `msDS-NeverRevealGroup` |
+| `Get-ADDomainControllerPasswordReplicationPolicyUsage` | `ADAccount` | `msDS-RevealedUsers` of that computer account, each account once, or with `-AuthenticatedAccounts` `msDS-AuthenticatedToAccountlist` |
+| `Get-ADAccountResultantPasswordReplicationPolicy` | `ADResultantPasswordReplicationPolicy` | the account's SID and `tokenGroups`, against the SIDs of the two lists |
 | `Search-ADAccount` | `ADAccount` | the user, computer and service accounts in the state a switch names |
 
 Details that differ from a plain search:
@@ -133,7 +136,9 @@ are always lists.
 
 ### Writes
 
-28 cmdlets write. Each resolves its identity as the reads do, then asks
+45 cmdlets write; those of policies, service accounts and the domain are
+described [below](#policies-service-accounts-and-the-domain). Each resolves its
+identity as the reads do, then asks
 `ShouldProcess` with the object's distinguished name, so `-WhatIf` and
 `-Confirm` name the object as on Windows: the action is `New` (the name about
 to be created), `Set`, `Remove`, `Rename` or `Move`. With `-PassThru` the object
@@ -240,13 +245,94 @@ What the writes do not do yet:
   naming another server raise `ADNotSupportedException`: the server forwards
   neither the show-deleted nor the cross-domain move control.
 
+### Policies, service accounts and the domain
+
+| Cmdlet | What is written |
+|---|---|
+| `New-ADFineGrainedPasswordPolicy` | A `msDS-PasswordSettings` object in the domain's `CN=Password Settings Container,CN=System`. Each of the nine settings not given takes the domain's own value, as `samba-tool domain passwordsettings pso create` does: the class requires all of them and the Windows page gives no default. Not protected from accidental deletion unless `-ProtectedFromAccidentalDeletion $true`, for the same reason |
+| `Set-ADFineGrainedPasswordPolicy`, `Remove-ADFineGrainedPasswordPolicy` | As `Set-ADObject` and `Remove-ADObject` |
+| `Add-ADFineGrainedPasswordPolicySubject`, `Remove-ADFineGrainedPasswordPolicySubject` | Only the users and groups that change, in one write of `msDS-PSOAppliesTo`; `-Partition` is where the policy is looked up |
+| `Set-ADDefaultDomainPasswordPolicy` | `lockoutDuration`, `lockOutObservationWindow`, `lockoutThreshold`, `maxPwdAge`, `minPwdAge`, `minPwdLength` and `pwdHistoryLength` of the domain root; `ComplexityEnabled` and `ReversibleEncryptionEnabled` as bits 0x1 and 0x10 of `pwdProperties`, read and written back with only those bits changed |
+| `New-ADServiceAccount` | A group managed service account (`msDS-GroupManagedServiceAccount`) under the domain's Managed Service Accounts container, found through its well-known GUID: `sAMAccountName` the name and `$` unless given, `msDS-ManagedPasswordInterval` 30 days unless `-ManagedPasswordIntervalInDays` gives another (0 means 30, as the Windows page says), and `userAccountControl` 4096, enabled, unless `-Enabled $false`. `-RestrictToSingleComputer` makes a standalone one (`msDS-ManagedServiceAccount`) created as a computer is: 4098, then `-AccountPassword` or a random password, then enabled unless `-Enabled $false`. `-RestrictToOutboundAuthenticationOnly` makes a group account that needs no `-DNSHostName` |
+| `Set-ADServiceAccount`, `Remove-ADServiceAccount` | As `Set-ADComputer` and `Remove-ADComputer` |
+| `Add-ADComputerServiceAccount`, `Remove-ADComputerServiceAccount` | Only the accounts that change, in one write of the computer's `msDS-HostServiceAccount`; the account's `HostComputers` is its back link. `-PassThru` returns the computer |
+| `Set-ADDomain` | `AllowedDNSSuffixes` in `msDS-AllowedDNSSuffixes`, `LastLogonReplicationInterval` in `msDS-LogonTimeSyncInterval` as whole days, `ManagedBy` in `managedBy` and `PublicKeyRequiredPasswordRolling` in `msDS-ExpirePasswordsOnSmartCardOnlyAccounts`, of the domain root, then the `-Remove`, `-Add`, `-Replace` and `-Clear` tables; with `-Instance`, those four properties changed since `Get-ADDomain` read it |
+| `Set-ADForest` | `uPNSuffixes` and `msDS-SPNSuffixes` of the partitions container, each from a table of `Add`, `Remove` and `Replace`, or `$null` to clear |
+| `Set-ADDomainMode` | `msDS-Behavior-Version` of the domain root, then of the domain's cross-reference in the partitions container |
+| `Set-ADForestMode` | `msDS-Behavior-Version` of the partitions container |
+| `Add-ADDomainControllerPasswordReplicationPolicy`, `Remove-ADDomainControllerPasswordReplicationPolicy` | Only the principals that change, in one write of `msDS-RevealOnDemandGroup` (`-AllowedList`) or `msDS-NeverRevealGroup` (`-DeniedList`) of the read-only controller's computer account |
+
+The rules of these cmdlets:
+
+- A password policy's periods are written as negative counts of 100
+  nanoseconds. `-MaxPasswordAge 0` means that passwords never expire, the
+  largest negative value, and reads back as `00:00:00`.
+  `ComplexityEnabled` and `ReversibleEncryptionEnabled` read back as Booleans.
+- A precedence that another password settings object holds stops
+  `New-ADFineGrainedPasswordPolicy` and `Set-ADFineGrainedPasswordPolicy`
+  before anything is written, with an `ADException`: `The precedence 10 is
+  already assigned to the password policy '<distinguished name>'.` The Windows
+  page states this terminating error but not its text.
+- `PrincipalsAllowedToRetrieveManagedPassword` is written to
+  `msDS-GroupMSAMembership` as `PrincipalsAllowedToDelegateToAccount` is to its
+  attribute: a security descriptor owned by Builtin Administrators that gives
+  each principal full control. Both read back as the principals'
+  distinguished names, or as a SID that the domain does not hold.
+- Without its own `userAccountControl`, Samba would create a group managed
+  service account disabled and without a required password (0x1022), so
+  `New-ADServiceAccount` always sends one.
+- `New-ADServiceAccount -CreateDelegatedServiceAccount` raises
+  `ADNotSupportedException`: delegated managed service accounts are absent
+  from the Samba schema.
+- `Set-ADDomain -LastLogonReplicationInterval` under one day is an
+  `ArgumentException`, and so is a property of `-Instance` other than the four
+  that `Set-ADDomain` writes.
+- `Set-ADDomainMode` stops with an `ADException` before anything is written
+  when the level is below the forest's, `The domain functional level cannot be
+  lower than the forest functional level, <level>.`, or when a controller of
+  the domain runs at a lower level, as its NTDS Settings object gives it.
+  `Set-ADForestMode` stops when the level is above that of a domain of the
+  forest, or when a controller of the forest runs at a lower level.
+  `UnknownDomain` and `UnknownForest` are `ArgumentException`s. A level equal
+  to the current one writes nothing. A lower level that passes these checks is
+  sent: a Windows controller decides which lowerings it accepts, while
+  `samba-tool domain level raise` refuses any.
+- The functional level writes follow `samba-tool domain level raise`: a Samba
+  controller does not copy the domain's level to its cross-reference, so the
+  cmdlet writes both. A refusal of the second write as unwilling to perform,
+  which a controller that keeps it itself would give, is let be.
+- The Windows `Set-ADDomainMode` is sent to the PDC emulator and
+  `Set-ADForestMode` to the schema master. Here, both go to the controller
+  that `-Server` names.
+- The password replication policy belongs to read-only controllers. Given a
+  writable one, each of the five cmdlets writes a non-terminating
+  `ADException` and goes on to the next identity, as the Windows pages say:
+  `The domain controller '<host name>' is not a read-only domain controller:
+  only a read-only domain controller has a password replication policy.`
+  Without `-Identity`, `Add-ADDomainControllerPasswordReplicationPolicy` acts
+  on the controller that `-Server` names.
+- `Get-ADAccountResultantPasswordReplicationPolicy` returns `DenyExplicit`
+  when the account or a group of its token is on the denied list, `Allow` when
+  one is on the allowed list, and `DenyImplicit` otherwise.
+
+What these cmdlets do not do yet:
+
+- The password replication policy cmdlets have not run against a read-only
+  controller: the lab has none. They are checked against a writable one only.
+- `Set-ADDomain`, `Set-ADForest`, `Set-ADDefaultDomainPasswordPolicy`,
+  `Set-ADDomainMode` and `Set-ADForestMode` are checked with `-WhatIf` and
+  with their refusals only, since the lab's domain must not change.
+- A read whose `-Properties` names `msDS-ManagedPassword` fails as a whole
+  when the caller is not allowed to retrieve that password: Samba refuses the
+  search instead of leaving the attribute out.
+
 Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 ## Not implemented and not supported
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 91 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 71 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
 whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
 yet.` They stop once their parameters are bound, before a server is named or
@@ -625,7 +711,9 @@ table for an object of up to four displayed properties, such as a default
 ## Errors
 
 Every failure of an implemented cmdlet is a terminating error, as the Windows
-cmdlets stop on a missing identity. `-ErrorAction SilentlyContinue` does not
+cmdlets stop on a missing identity. The exception is the one that the Windows
+pages call non-terminating: a writable controller given to a password
+replication policy cmdlet. `-ErrorAction SilentlyContinue` does not
 suppress a terminating error, there as here; catch it with `try`/`catch`. The
 exceptions are in `SambaAD.Management`:
 
@@ -699,7 +787,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 |---|---|---|
 | W1 | The core reads that remain | Done, except `Get-ADPrincipalGroupMembership -ResourceContextServer` |
 | W2 | The core writes | Done, with the limits listed under [Writes](#writes) |
-| W3 | Policies, service accounts and the domain | |
+| W3 | Policies, service accounts and the domain | Done, with the limits listed under [Policies, service accounts and the domain](#policies-service-accounts-and-the-domain) |
 | W4 | Topology | |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | |
 | W6 | The Recycle Bin and deleted objects | Server work: the show-deleted control is ignored today |

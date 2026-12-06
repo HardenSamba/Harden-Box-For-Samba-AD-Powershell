@@ -312,6 +312,40 @@ public abstract partial class ADCmdlet
         return found;
     }
 
+    // The domain controller -Server names, among those read.
+    protected ADEntity CurrentController(List<ADEntity> controllers)
+    {
+        string service = NamingContext("dsServiceName");
+        return controllers.FirstOrDefault(c => SameName(c.ValueOf("NTDSSettingsObjectDN") as string, service))
+               ?? throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{ControllerName.Host}' under: '{DefaultNamingContext}'.");
+    }
+
+    // The domain controller an identity names, among those read: by name,
+    // host name, the distinguished name of its server, computer or NTDS
+    // Settings object, an address, or the GUID of its server object or its
+    // invocation.
+    protected ADEntity ControllerNamed(List<ADEntity> controllers, ADEntity identity)
+    {
+        string text = identity.IdentityDistinguishedName ?? identity.IdentityText;
+        var match = controllers.FirstOrDefault(c =>
+            new[] { "Name", "HostName", "ServerObjectDN", "ComputerObjectDN", "NTDSSettingsObjectDN", "IPv4Address", "IPv6Address" }
+                .Any(p => SameName(c.ValueOf(p) as string, text)) ||
+            (identity.IdentityGuid is Guid guid && (Equals(c.ValueOf("ServerObjectGuid"), guid) || Equals(c.ValueOf("InvocationId"), guid))));
+        return match ?? throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{identity.IdentityText}' under: 'CN=Sites,{ConfigurationNamingContext}'.");
+    }
+
+    // Stops unless an identity names the forest read: its name, the DNS name
+    // of its root domain, or that domain's distinguished name.
+    protected void CheckForestNamed(ADEntity forest, ADEntity identity)
+    {
+        string text = identity.IdentityDistinguishedName ?? identity.IdentityText;
+        string root = NamingContext("rootDomainNamingContext");
+        if (!SameName(text, forest.ValueOf("Name") as string) && !SameName(text, root))
+        {
+            throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{identity.IdentityText}' under: '{PartitionsContainer}'.");
+        }
+    }
+
     // The addresses a host name resolves to on this machine, as the Windows
     // module fills IPv4Address and IPv6Address.
     private static (string? IPv4, string? IPv6) Addresses(string? host)

@@ -25,12 +25,7 @@ public sealed partial class GetADForestCommand
         var forest = ReadForest();
         if (Identity != null)
         {
-            string text = Identity.IdentityDistinguishedName ?? Identity.IdentityText;
-            string root = NamingContext("rootDomainNamingContext");
-            if (!SameName(text, forest.ValueOf("Name") as string) && !SameName(text, root))
-            {
-                throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{Identity.IdentityText}' under: '{PartitionsContainer}'.");
-            }
+            CheckForestNamed(forest, Identity);
         }
         WriteObject(forest.ToPSObject());
     });
@@ -73,33 +68,16 @@ public sealed partial class GetADDomainControllerCommand
                 WriteObject(Discovered(controllers).ToPSObject());
                 return;
             default:
-                WriteObject((Identity == null ? Current(controllers) : Named(controllers, Identity)).ToPSObject());
+                WriteObject((Identity == null ? CurrentController(controllers) : ControllerNamed(controllers, Identity)).ToPSObject());
                 return;
         }
     });
-
-    private ADEntity Current(List<ADEntity> controllers)
-    {
-        string service = NamingContext("dsServiceName");
-        return controllers.FirstOrDefault(c => SameName(c.ValueOf("NTDSSettingsObjectDN") as string, service))
-               ?? throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{ControllerName.Host}' under: '{DefaultNamingContext}'.");
-    }
-
-    private ADEntity Named(List<ADEntity> controllers, ADEntity identity)
-    {
-        string text = identity.IdentityDistinguishedName ?? identity.IdentityText;
-        var match = controllers.FirstOrDefault(c =>
-            new[] { "Name", "HostName", "ServerObjectDN", "ComputerObjectDN", "NTDSSettingsObjectDN", "IPv4Address", "IPv6Address" }
-                .Any(p => SameName(c.ValueOf(p) as string, text)) ||
-            (identity.IdentityGuid is Guid guid && (Equals(c.ValueOf("ServerObjectGuid"), guid) || Equals(c.ValueOf("InvocationId"), guid))));
-        return match ?? throw new ADIdentityNotFoundException($"Cannot find an object with identity: '{identity.IdentityText}' under: 'CN=Sites,{ConfigurationNamingContext}'.");
-    }
 
     // What -Discover finds without a locator: the controller -Server names,
     // provided it is of the domain and site asked for and offers each service.
     private ADEntity Discovered(List<ADEntity> controllers)
     {
-        var controller = Current(controllers);
+        var controller = CurrentController(controllers);
         var missing = new List<string>();
         if (DomainName != null && !SameName(DomainName, controller.ValueOf("Domain") as string) &&
             !SameName(DomainName, DefaultNamingContext))

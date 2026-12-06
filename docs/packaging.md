@@ -494,8 +494,8 @@ What has run outside CI: in a Debian 13 container the package builds, passes
 lintian and its offline tests, and the package, the standalone module and the
 gallery layout install, work and remove as root and as `nobody`;
 `tests/test_install.ps1` passes; and a run of `tests/test_live.ps1` against a lab controller running
-Samba AD and samba-adws 1.0.2 reported 66 of 66 checks passed, and one of
-`tests/test_live_write.ps1` 65 of 65.
+Samba AD 4.22 and samba-adws 1.0.5 reported 89 of 89 checks passed, and one of
+`tests/test_live_write.ps1` 88 of 88.
 
 ## lintian
 

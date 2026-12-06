@@ -116,8 +116,22 @@ public abstract partial class ADCmdlet
         var requested = properties?.Select(p => p.Trim()).ToList() ?? new List<string>();
         bool all = requested.Contains("*");
         var source = all ? Directory(c => c.GetWhole(entry.DistinguishedName)) : entry;
-        return ADEntity.Read(source, type, requested, all, ControllerName.Host);
+        var made = ADEntity.Read(source, type, requested, all, ControllerName.Host);
+        foreach (var (name, value) in made.Values.ToList())
+        {
+            if (value is TrusteeList trustees)
+            {
+                made.SetValue(name, trustees.Select(PrincipalNameOf).ToList());
+            }
+        }
+        return made;
     }
+
+    // The distinguished name of the object of the domain that holds a SID,
+    // or the SID itself when none does, such as a well-known principal.
+    private string PrincipalNameOf(SecurityIdentifier sid) =>
+        Find(DefaultNamingContext, Transport.SearchScope.Subtree, $"(objectSid={sid.Value})", new[] { "objectClass" })
+            .FirstOrDefault()?.DistinguishedName ?? sid.Value;
 
     // Searches for objects of a type and yields them as they arrive.
     protected IEnumerable<ADEntity> Search(ADType type, string searchBase, ADSearchScope scope, string ldapFilter,

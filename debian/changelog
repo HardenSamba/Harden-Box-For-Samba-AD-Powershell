@@ -4,13 +4,16 @@ samba-powershell (0.3.0-1) unstable; urgency=medium
     Active Directory Web Services of the domain controller, served by
     samba-adws, as the Windows ActiveDirectory module does.
   * Export the 151 cmdlets of the Windows module with their parameters;
-    21 cmdlets read the directory: the typed Get-AD* reads, the domain,
-    forest, domain controllers, trusts, password policies, group membership
-    and Search-ADAccount. 28 cmdlets write it: New-, Set- and Remove- for
-    users, computers, groups, organizational units and objects, rename and
-    move, group membership, passwords and account control. The others are
-    not implemented yet or cannot be backed by a Samba controller, and say
-    so.
+    24 cmdlets read the directory: the typed Get-AD* reads, the domain,
+    forest, domain controllers, trusts, password policies, group membership,
+    Search-ADAccount and the password replication policy of read-only
+    controllers. 45 cmdlets write it: New-, Set- and Remove- for users,
+    computers, groups, organizational units and objects, rename and move,
+    group membership, passwords and account control, fine-grained and
+    default password policies, managed service accounts and their host
+    computers, the domain, the forest, the functional levels and the
+    password replication policy. The others are not implemented yet or
+    cannot be backed by a Samba controller, and say so.
   * Give every cmdlet -Server, since a Samba controller is not found through
     the locator.
   * Drop the Python backend, python3-ldap and the LDAP transport, and
