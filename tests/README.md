@@ -108,10 +108,29 @@ organizational units, the domain root and a configuration object; and the
 failures a domain gives on demand: a missing name, a missing distinguished name,
 an object of another class, an unknown host, a cmdlet not implemented yet, a
 cmdlet a Samba controller cannot back, and no server. It reports every failed
-check and fails if there is one. A run against a lab controller running
-Samba AD and samba-adws 1.0.2 reported 66 of 66 checks passed. Its check of a
-cmdlet not implemented yet uses a read, so that the script stays read-only
-whatever is implemented later.
+check and fails if there is one. Its check of a cmdlet not implemented yet uses
+a read, so that the script stays read-only whatever is implemented later.
+
+The writes of wave W3 that would change the domain are checked there without
+writing: `Set-ADDomain`, `Set-ADForest` and `Set-ADDefaultDomainPasswordPolicy`
+with `-WhatIf`, then read again to see nothing changed, and with an unknown
+identity or a value refused; the checks they take from samba-tool, each a
+refusal before anything is written and with `-WhatIf` as well: for the
+password policy, a value just below and just above each bounded setting, a
+minimum age not below the maximum, given or the domain's, and a flag given as
+`$null`; for the suffixes, one that
+begins with `*.`, one both added and removed, one removed that the forest
+does not have, and one given twice; for `Set-ADDomainMode` and
+`Set-ADForestMode`, the current level and a lower one when the lab has one,
+levels samba-tool does not set (Windows 2000, the 2003 interim level and
+Windows Server 2025 for the forest; Windows 2000, the interim level and
+Windows Server 2025 for the domain), `UnknownDomain` and `UnknownForest`, and a level above what the
+controllers or the domains run at when the lab's levels leave one to try;
+then the levels read again. On a writable controller, each password
+replication policy cmdlet must write one non-terminating error and return
+nothing. `New-ADServiceAccount -CreateDelegatedServiceAccount` must raise
+`ADNotSupportedException`. A run against a lab controller running Samba AD
+4.22 and samba-adws 1.0.5 reported 115 of 115 checks passed.
 
 `-IdleSeconds` adds two checks after a pause that long, which must be longer
 than the server keeps an idle session: `-IdleSeconds 310` for samba-adws 1.0.4,
@@ -135,7 +154,11 @@ pwsh -NoProfile -File tests/test_live_write.ps1 -Server dc1.example.com
 It creates `OU=SambaAD-Test` at the top of the domain, unprotected so that the
 domain's own security descriptor is not changed, writes everything under it,
 and removes it with everything under it at the end, whatever happened; it
-refuses to start if that OU already exists. It checks the creation, change
+refuses to start if that OU already exists. The one object that cannot live
+there, a fine-grained password policy, is created in the domain's Password
+Settings Container as `SambaAD-Test-PSO`, unprotected, and removed at the end
+in the same way; the test refuses to start if a policy named
+`SambaAD-Test-PSO*` exists. It checks the creation, change
 and removal of users, computers, groups, organizational units and contacts;
 the escaping of names; `-WhatIf`; `-Add`, `-Remove`, `-Replace`, `-Clear` and
 `-Instance`; `-Reset` passwords, a weak password refused, account bits,
@@ -146,10 +169,19 @@ changes; membership added and removed twice, quietly and with
 refused removal and move, and a tree delete over protected children; rename
 and move; empty values refused, one attribute removed and added in one write,
 unknown attributes, values given as text through `-Instance`, lists edited in
-place, templates, objects not found by name, and the Windows error ids. A run
-against samba-adws 1.0.2 reported 65 of 65 checks passed, with
-the wrong-current-password check skipped because that server cannot change a
-password with the current one. `-IdleSeconds`, as for `test_live.ps1`, adds a
+place, templates, objects not found by name, and the Windows error ids. It
+also checks managed service accounts: a group account enabled with 4096, its
+default password interval and the principals allowed to retrieve its
+password, one created disabled with its own interval, an outbound-only one, a
+standalone one with a password, `Set-ADServiceAccount`, and
+`Add-`/`Remove-ADComputerServiceAccount` with the account's `HostComputers`;
+and the fine-grained password policy: the settings it takes from the domain, a
+precedence already held refused, `Set-`, `-WhatIf`, subjects added twice and
+removed, the policy that `Get-ADUserResultantPasswordPolicy` then gives, and
+its removal. A run against samba-adws 1.0.2 reported 65 of 65 checks passed,
+with the wrong-current-password check skipped because that server cannot
+change a password with the current one; with wave W3, a run against
+samba-adws 1.0.5 reported 88 of 88. `-IdleSeconds`, as for `test_live.ps1`, adds a
 check that writes after such a pause reconnect by themselves; with
 `-IdleSeconds 310`, a run against samba-adws 1.0.5 reported 67 of 67 checks
 passed.

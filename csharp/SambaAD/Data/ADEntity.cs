@@ -141,6 +141,11 @@ public class ADEntity
         return made;
     }
 
+    // Replaces the value of one property of an object a cmdlet read.
+    internal void SetValue(string name, object? value) =>
+        Values = Values.Select(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)
+            ? new KeyValuePair<string, object?>(p.Key, value) : p).ToList();
+
     // The value of one property of an object a cmdlet read, or null.
     internal object? ValueOf(string name) =>
         Values.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;

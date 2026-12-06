@@ -25,7 +25,7 @@ authenticates with the caller's Kerberos ticket.
 
 ## Status
 
-**21 read cmdlets work against a live Samba domain controller through ADWS:**
+**24 read cmdlets work against a live Samba domain controller through ADWS:**
 `Get-ADRootDSE`, `Get-ADObject`, `Get-ADUser`, `Get-ADComputer`, `Get-ADGroup`,
 `Get-ADOrganizationalUnit`, `Get-ADServiceAccount`,
 `Get-ADFineGrainedPasswordPolicy`, `Get-ADOptionalFeature`, `Get-ADTrust`,
@@ -33,26 +33,38 @@ authenticates with the caller's Kerberos ticket.
 `Get-ADDefaultDomainPasswordPolicy`, `Get-ADGroupMember`,
 `Get-ADPrincipalGroupMembership`, `Get-ADAccountAuthorizationGroup`,
 `Get-ADFineGrainedPasswordPolicySubject`, `Get-ADUserResultantPasswordPolicy`,
-`Get-ADComputerServiceAccount` and `Search-ADAccount`. `tests/test_live.ps1`
-passed 66 of 66 read-only checks against a lab controller running Samba AD and
-samba-adws 1.0.2.
+`Get-ADComputerServiceAccount`, `Search-ADAccount`,
+`Get-ADDomainControllerPasswordReplicationPolicy`,
+`Get-ADDomainControllerPasswordReplicationPolicyUsage` and
+`Get-ADAccountResultantPasswordReplicationPolicy`. `tests/test_live.ps1`
+passed 115 of 115 checks against a lab controller running Samba AD 4.22 and
+samba-adws 1.0.5, without writing anything.
 
-**28 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
+**45 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
 `ADComputer`, `ADGroup`, `ADOrganizationalUnit` and `ADObject`;
 `Rename-ADObject` and `Move-ADObject`; `Add-` and `Remove-ADGroupMember`, `Add-`
 and `Remove-ADPrincipalGroupMembership`; `Enable-ADAccount`,
 `Disable-ADAccount`, `Unlock-ADAccount`, `Set-ADAccountPassword`,
 `Set-ADAccountExpiration`, `Clear-ADAccountExpiration` and
-`Set-ADAccountControl`. `tests/test_live_write.ps1` passed 65 of 65 checks
-against the same controller, all inside an organizational unit it creates and
-removes.
+`Set-ADAccountControl`; `New-`, `Set-` and `Remove-ADFineGrainedPasswordPolicy`,
+`Add-` and `Remove-ADFineGrainedPasswordPolicySubject` and
+`Set-ADDefaultDomainPasswordPolicy`; `New-`, `Set-` and `Remove-ADServiceAccount`,
+`Add-` and `Remove-ADComputerServiceAccount`; `Set-ADDomain`, `Set-ADForest`,
+`Set-ADDomainMode` and `Set-ADForestMode`; `Add-` and
+`Remove-ADDomainControllerPasswordReplicationPolicy`.
+`tests/test_live_write.ps1` passed 88 of 88 checks against the same
+controller, all inside an organizational unit it creates and removes, and on
+a password policy of its own. `tests/test_live.ps1` checks the domain,
+forest, functional level and password replication policy writes with `-WhatIf`
+and with their refusals only: the lab's domain must not change, and it has no
+read-only controller.
 
 **All 151 cmdlets of the Windows module are exported, with its parameters.**
 `tests/test_cmdlet_surface.ps1` compares each one with the inventory taken from
 Microsoft Learn: parameter sets, names, types, mandatory flags, positions,
-pipeline bindings and aliases. Of the 102 that are not implemented:
+pipeline bindings and aliases. Of the 82 that are not implemented:
 
-- 91 can be backed by a Samba controller. They are not implemented yet and
+- 71 can be backed by a Samba controller. They are not implemented yet and
   stop with `System.NotImplementedException`, naming themselves.
 - 11 cannot be backed by a Samba controller. They stop with
   `SambaAD.Management.ADNotSupportedException`, saying why. `OUT_OF_REACH` in
@@ -67,7 +79,7 @@ The rest is planned in waves, in this order:
 |---|---|
 | W1 | The remaining core reads (done) |
 | W2 | Core writes (done) |
-| W3 | Policies, service accounts and the domain |
+| W3 | Policies, service accounts and the domain (done) |
 | W4 | Topology |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos |
 | W6 | The Recycle Bin, which needs work on the server |
@@ -81,8 +93,8 @@ What is in this repository today:
 
 | Present | Absent |
 |---|---|
-| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 91 cmdlets, implemented by the waves above |
-| 21 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership and `Search-ADAccount`; 28 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
+| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 71 cmdlets, implemented by the waves above |
+| 24 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount` and the password replication policy; 45 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels and the password replication policy | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any run on Windows |
 | Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module | A published package or gallery entry |
@@ -385,6 +397,12 @@ Against the samba-adws release tried, 1.0.2:
   address; `-Reset` works;
 - faults carry no error code; the module reads the LDAP result code, and the
   Windows error code Samba puts in front of its text, from the fault's text;
+- some values are changed on their way back, by the server's binary encoding
+  and by the syntax it gives each attribute: text such as `TRUE`, `01234` or
+  `1.50` comes back as `true`, `1234` or `1.5`, a text such as `INFOS` makes
+  the read fail, and a Boolean attribute such as `isCriticalSystemObject`
+  comes back as text; seen against 1.0.5, and the same for a Windows client
+  ([Server facts](docs/architecture.md#server-facts-that-constrain-the-module));
 - a session that has had no request for 10 seconds is ended, with the searches
   it holds, so a search whose next page is asked for later than that, behind a
   slow pipeline or `-Properties *` beyond one page, stops with `Invalid or
@@ -499,7 +517,7 @@ when its output differs from what is committed.
 
 ### The live test
 
-`tests/test_live.ps1` runs 66 read-only checks against a real controller that
+`tests/test_live.ps1` runs 115 read-only checks against a real controller that
 runs samba-adws, with a Kerberos ticket obtained beforehand:
 
 ```bash
@@ -508,9 +526,13 @@ pwsh -NoProfile -File tests/test_live.ps1 -Server dc1.example.com \
   -SamAccountName Administrator -ComputerName DC1
 ```
 
-It writes nothing to the directory. `tests/test_live_write.ps1` runs 65 checks
-of the write cmdlets; every object it writes is under `OU=SambaAD-Test`, which
-it creates at the top of the domain, refuses to reuse, and removes at the end:
+It writes nothing to the directory: the domain, forest and functional level
+writes are tried with `-WhatIf` and with refusals only.
+`tests/test_live_write.ps1` runs 88 checks of the write cmdlets; every object it
+writes is under `OU=SambaAD-Test`, which it creates at the top of the domain,
+refuses to reuse, and removes at the end, except a password policy named
+`SambaAD-Test-PSO`, which can only live in the domain's Password Settings
+Container and is removed the same way:
 
 ```bash
 pwsh -NoProfile -File tests/test_live_write.ps1 -Server dc1.example.com
@@ -568,8 +590,8 @@ Tracked in
 No check gates a merge: the default branch has no protection, so a green tick
 is not a condition of merging here.
 
-What has been verified, outside CI: the live test passed 66 of 66 against the
-lab controller; in a Debian 13 container the package builds, passes lintian and
+What has been verified, outside CI: the live tests passed 115 of 115 and 88 of
+88 against the lab controller; in a Debian 13 container the package builds, passes lintian and
 its tests, and installs, works and removes for root and for `nobody`; and the
 installer tests pass. Nothing has run on Windows.
 
@@ -582,7 +604,7 @@ installer tests pass. Nothing has run on Windows.
 | `csharp/SambaAD/Transport/` | The ADWS client over WCF net.tcp: session, endpoints, faults, `-Server` parsing |
 | `csharp/SambaAD/Data/` | Object types, default property sets, value conversion, the portable SID, exceptions |
 | `csharp/SambaAD/Query/` | Translation of `-Filter` into LDAP |
-| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base and its reading and topology helpers, the `Get-AD*` reads, `Get-ADRootDSE`, the domain, forest, controller and membership cmdlets |
+| `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base and its reading, writing and topology helpers, the `Get-AD*` reads, `Get-ADRootDSE`, the domain, forest, controller and membership cmdlets, the writes, the password policies, service accounts and password replication policy |
 | `csharp/SambaAD/Generated/` | Cmdlet classes, types and enumerations written by `generate.py`; never edited by hand |
 | `csharp/codegen/` | `cmdlets.json`, the inventory of the Windows module, and `generate.py` |
 | `csharp/module/SambaAD.psd1` | The module manifest, written by `generate.py` from `SambaAD.psd1.in` |

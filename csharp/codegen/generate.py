@@ -53,6 +53,14 @@ PARTIAL = {
     "Add-ADPrincipalGroupMembership", "Remove-ADPrincipalGroupMembership", "Enable-ADAccount",
     "Disable-ADAccount", "Unlock-ADAccount", "Set-ADAccountPassword", "Set-ADAccountExpiration",
     "Clear-ADAccountExpiration", "Set-ADAccountControl",
+    # Wave 3: policies, service accounts and the domain.
+    "New-ADFineGrainedPasswordPolicy", "Set-ADFineGrainedPasswordPolicy", "Remove-ADFineGrainedPasswordPolicy",
+    "Add-ADFineGrainedPasswordPolicySubject", "Remove-ADFineGrainedPasswordPolicySubject",
+    "Set-ADDefaultDomainPasswordPolicy", "New-ADServiceAccount", "Set-ADServiceAccount", "Remove-ADServiceAccount",
+    "Add-ADComputerServiceAccount", "Remove-ADComputerServiceAccount", "Set-ADDomain", "Set-ADForest",
+    "Set-ADDomainMode", "Set-ADForestMode", "Add-ADDomainControllerPasswordReplicationPolicy",
+    "Remove-ADDomainControllerPasswordReplicationPolicy", "Get-ADDomainControllerPasswordReplicationPolicy",
+    "Get-ADDomainControllerPasswordReplicationPolicyUsage", "Get-ADAccountResultantPasswordReplicationPolicy",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.
@@ -91,6 +99,14 @@ ENUM_VALUES = {
                               "SchemaMaster": 3, "DomainNamingMaster": 4},
 }
 FLAGS = {"ADKerberosEncryptionType", "ADDiscoverableService"}
+
+# Enumerations a cmdlet returns but no parameter takes, which the inventory
+# names only as an output type, with the members and values Microsoft Learn
+# lists for them.
+OUTPUT_ENUMS = {
+    # Get-ADAccountResultantPasswordReplicationPolicy, "Outputs".
+    "ADResultantPasswordReplicationPolicy": {"Unknown": -1, "DenyExplicit": 0, "Allow": 1, "DenyImplicit": 2},
+}
 
 # The class hierarchy of about_ActiveDirectory_ObjectModel; the newer types,
 # which that page leaves out, derive from ADObject.
@@ -138,6 +154,9 @@ def collect_types(cmdlets: list[dict]) -> tuple[dict[str, list[str]], set[str]]:
         for output in cmdlet.get("outputs", []):
             for name in re.findall(r"\bAD[A-Za-z]+", output):
                 classes.add(name)
+    for name, members in OUTPUT_ENUMS.items():
+        enums[name] = set(members)
+        ENUM_VALUES[name] = members
     return {name: sorted(values) for name, values in enums.items()}, classes - set(enums)
 
 

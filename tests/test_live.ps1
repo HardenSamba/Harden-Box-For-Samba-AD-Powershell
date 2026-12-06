@@ -43,6 +43,20 @@ function Assert-Refused {
         $record.FullyQualifiedErrorId -like 'ActiveDirectoryCmdlet:*' -and "$record" -like "*$Text*") "got: $($record.Exception.GetType().Name) $record"
 }
 
+# Runs a call that must write one non-terminating error of a type and return
+# nothing, as the Windows cmdlets do for an identity they cannot act on.
+function Assert-NonTerminating {
+    param([string]$Name, [scriptblock]$Call, [string]$ExceptionType, [string]$Text = '')
+    $ErrorActionPreference = 'Continue'
+    $stopped = $null
+    $results = @()
+    try { $results = @(& $Call 2>&1) } catch { $stopped = $_ }
+    $errors = @($results | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+    $output = @($results | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+    Assert-Live $Name ($null -eq $stopped -and $errors.Count -eq 1 -and $output.Count -eq 0 -and
+        $errors[0].Exception.GetType().Name -eq $ExceptionType -and "$($errors[0])" -like "*$Text*") "got: stopped $stopped; errors $($errors -join '; '); $($output.Count) objects"
+}
+
 Import-Module $ModulePath -Force
 Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
 
@@ -131,6 +145,103 @@ Assert-Live 'principal groups' ($memberships.Name -contains 'Domain Users' -and 
 Assert-Live 'authorization groups' (@(Get-ADAccountAuthorizationGroup $SamAccountName -Server $Server).SID.Value -contains "$($adDomain.DomainSID.Value)-513")
 Assert-Live 'search disabled accounts' ((Search-ADAccount -AccountDisabled -Server $Server | Where-Object Enabled) -eq $null)
 Assert-Live 'search users only' ((Search-ADAccount -AccountInactive -UsersOnly -Server $Server | Where-Object ObjectClass -eq 'computer') -eq $null)
+
+# Policies, service accounts and the domain: reads, -WhatIf and refusals
+# only. The functional levels, the domain, the forest and the default
+# password policy are never written here; each refusal is checked before
+# anything is written, and -WhatIf guards it should the check ever pass. The
+# levels, the suffixes and the password policy follow the checks of
+# samba-tool's "domain level raise", "domain trust namespaces" and "domain
+# passwordsettings set".
+$domainMode = $adDomain.DomainMode
+$forestMode = $forest.ForestMode
+$sambaLevels = 2, 3, 4, 5, 6, 7
+Assert-Refused 'domain level not raised' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode $domainMode -Server $Server -WhatIf } 'ADException' 'can only be raised'
+$lower = [enum]::GetValues([SambaAD.Management.ADDomainMode]) | Where-Object { [int]$_ -in $sambaLevels -and [int]$_ -lt [int]$domainMode } | Select-Object -Last 1
+if ($null -ne $lower) {
+    Assert-Refused 'domain level lowered' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode $lower -Server $Server -WhatIf } 'ADException' 'can only be raised'
+}
+Assert-Refused 'domain level unknown to Samba' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode Windows2025Domain -Server $Server -WhatIf } 'ArgumentException' 'Windows Server 2003 to 2016'
+Assert-Refused 'Windows 2000 level not set by samba-tool' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode Windows2000Domain -Server $Server -WhatIf } 'ArgumentException' 'Windows Server 2003 to 2016'
+Assert-Refused 'interim level unknown to Samba' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode Windows2003InterimDomain -Server $Server -WhatIf } 'ArgumentException' 'Windows Server 2003 to 2016'
+$agentLevel = [int](Get-ADObject $controller.NTDSSettingsObjectDN -Properties msDS-Behavior-Version -Server $Server).'msDS-Behavior-Version'
+$above = $sambaLevels | Where-Object { $_ -gt $agentLevel -and $_ -gt [int]$domainMode } | Select-Object -First 1
+if ($null -ne $above) {
+    Assert-Refused 'domain level above the controllers' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode $above -Server $Server -WhatIf } 'ADException' 'run at a lower level'
+}
+Assert-Refused 'forest level not raised' { Set-ADForestMode $forest.Name -ForestMode $forestMode -Server $Server -WhatIf } 'ADException' 'can only be raised'
+$above = $sambaLevels | Where-Object { $_ -gt [int]$domainMode -and $_ -gt [int]$forestMode } | Select-Object -First 1
+if ($null -ne $above) {
+    Assert-Refused 'forest level above the domains' { Set-ADForestMode $forest.Name -ForestMode $above -Server $Server -WhatIf } 'ADException' 'cannot be higher than the functional level of the domain'
+}
+$lower = [enum]::GetValues([SambaAD.Management.ADForestMode]) | Where-Object { [int]$_ -in $sambaLevels -and [int]$_ -lt [int]$forestMode } | Select-Object -Last 1
+if ($null -ne $lower) {
+    Assert-Refused 'forest level lowered' { Set-ADForestMode $forest.Name -ForestMode $lower -Server $Server -WhatIf } 'ADException' 'can only be raised'
+}
+foreach ($mode in 'Windows2000Forest', 'Windows2003InterimForest', 'Windows2025Forest') {
+    Assert-Refused "forest level $mode not set by samba-tool" { Set-ADForestMode $forest.Name -ForestMode $mode -Server $Server -WhatIf } 'ArgumentException' 'Windows Server 2003 to 2016'
+}
+Assert-Refused 'UnknownDomain is no level' { Set-ADDomainMode $adDomain.DNSRoot -DomainMode UnknownDomain -Server $Server -WhatIf } 'ArgumentException'
+Assert-Refused 'UnknownForest is no level' { Set-ADForestMode $forest.Name -ForestMode UnknownForest -Server $Server -WhatIf } 'ArgumentException'
+Assert-Refused 'Set-ADForestMode unknown forest' { Set-ADForestMode 'nowhere.invalid' -ForestMode $forestMode -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Assert-Live 'functional levels unchanged' ((Get-ADDomain -Server $Server).DomainMode -eq $domainMode -and (Get-ADForest -Server $Server).ForestMode -eq $forestMode)
+
+$suffix = 'sambaad-test.invalid'
+Set-ADDomain $adDomain.DNSRoot -LastLogonReplicationInterval '10' -AllowedDNSSuffixes @{ Add = $suffix } -Server $Server -WhatIf
+$after = Get-ADDomain -Server $Server
+Assert-Live 'Set-ADDomain -WhatIf writes nothing' ($after.LastLogonReplicationInterval -eq $adDomain.LastLogonReplicationInterval -and @($after.AllowedDNSSuffixes) -notcontains $suffix)
+Assert-Refused 'Set-ADDomain interval under a day' { Set-ADDomain $adDomain.DNSRoot -LastLogonReplicationInterval '0:30:00' -Server $Server -WhatIf } 'ArgumentException' 'at least one day'
+Assert-Refused 'Set-ADDomain unknown domain' { Set-ADDomain 'nowhere.invalid' -ManagedBy $SamAccountName -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Set-ADForest $forest.Name -UPNSuffixes @{ Add = $suffix } -SPNSuffixes @{ Add = $suffix } -Server $Server -WhatIf
+$after = Get-ADForest -Server $Server
+Assert-Live 'Set-ADForest -WhatIf writes nothing' (@($after.UPNSuffixes) -notcontains $suffix -and @($after.SPNSuffixes) -notcontains $suffix)
+Assert-Refused 'Set-ADForest unknown forest' { Set-ADForest 'nowhere.invalid' -UPNSuffixes @{ Add = $suffix } -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Assert-Refused 'Set-ADForest wildcard suffix' { Set-ADForest $forest.Name -UPNSuffixes @{ Add = "*.$suffix" } -Server $Server -WhatIf } 'ArgumentException' "should not begin with '*.'"
+Assert-Refused 'Set-ADForest suffix added and removed' { Set-ADForest $forest.Name -SPNSuffixes @{ Add = $suffix; Remove = $suffix.ToUpper() } -Server $Server -WhatIf } 'ArgumentException' 'both added to and removed from'
+Assert-Refused 'Set-ADForest suffix removed but absent' { Set-ADForest $forest.Name -UPNSuffixes @{ Remove = $suffix } -Server $Server -WhatIf } 'ADException' 'does not have it'
+Assert-Refused 'Set-ADForest suffix given twice' { Set-ADForest $forest.Name -SPNSuffixes @{ Replace = $suffix, $suffix.ToUpper() } -Server $Server -WhatIf } 'ArgumentException' 'given twice'
+$length = if ($policy.MinPasswordLength -ge 14) { 13 } else { $policy.MinPasswordLength + 1 }
+Set-ADDefaultDomainPasswordPolicy $adDomain.DNSRoot -MinPasswordLength $length -ComplexityEnabled (-not $policy.ComplexityEnabled) -LockoutThreshold 99 -LockoutDuration 0 -Server $Server -WhatIf
+$after = Get-ADDefaultDomainPasswordPolicy -Server $Server
+Assert-Live 'Set-ADDefaultDomainPasswordPolicy -WhatIf writes nothing' ($after.MinPasswordLength -eq $policy.MinPasswordLength -and
+    $after.ComplexityEnabled -eq $policy.ComplexityEnabled -and $after.LockoutThreshold -eq $policy.LockoutThreshold -and
+    $after.LockoutDuration -eq $policy.LockoutDuration)
+Assert-Refused 'Set-ADDefaultDomainPasswordPolicy unknown domain' { Set-ADDefaultDomainPasswordPolicy 'nowhere.invalid' -MinPasswordLength 14 -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+$bounds = @(
+    @{ Name = 'PasswordHistoryCount'; Below = -1; Above = 25; Text = 'range of 0 to 24' }
+    @{ Name = 'MinPasswordLength'; Below = -1; Above = 15; Text = 'range of 0 to 14' }
+    @{ Name = 'MinPasswordAge'; Below = [TimeSpan]::FromDays(-1); Above = [TimeSpan]::FromDays(999); Text = 'range of 0 to 998 days' }
+    @{ Name = 'MaxPasswordAge'; Below = [TimeSpan]::FromDays(-1); Above = [TimeSpan]::FromDays(1000); Text = 'range of 0 to 999 days' }
+    @{ Name = 'LockoutDuration'; Below = [TimeSpan]::FromMinutes(-1); Above = [TimeSpan]::FromMinutes(100000); Text = 'range of 0 to 99999 minutes' }
+    @{ Name = 'LockoutObservationWindow'; Below = [TimeSpan]::FromMinutes(-1); Above = [TimeSpan]::FromMinutes(100000); Text = 'range of 0 to 99999 minutes' }
+)
+foreach ($bound in $bounds) {
+    foreach ($side in 'Below', 'Above') {
+        $arguments = @{ Identity = $adDomain.DNSRoot; Server = $Server; WhatIf = $true; $bound.Name = $bound[$side] }
+        Assert-Refused "$($bound.Name) $($side.ToLower()) its range" { Set-ADDefaultDomainPasswordPolicy @arguments } 'ArgumentException' $bound.Text
+    }
+}
+Assert-Refused 'minimum age not below the maximum' { Set-ADDefaultDomainPasswordPolicy $adDomain.DNSRoot -MinPasswordAge 5.00:00:00 -MaxPasswordAge 5.00:00:00 -Server $Server -WhatIf } 'ArgumentException' 'must be greater than MinPasswordAge'
+if ($policy.MaxPasswordAge -ne [TimeSpan]::Zero -and $policy.MaxPasswordAge -le [TimeSpan]::FromDays(998)) {
+    Assert-Refused 'minimum age not below the domain maximum' { Set-ADDefaultDomainPasswordPolicy $adDomain.DNSRoot -MinPasswordAge $policy.MaxPasswordAge -Server $Server -WhatIf } 'ArgumentException' 'must be greater than MinPasswordAge'
+}
+Assert-Refused 'password setting cleared' { Set-ADDefaultDomainPasswordPolicy $adDomain.DNSRoot -ComplexityEnabled $null -Server $Server -WhatIf } 'ArgumentException' 'cannot be cleared'
+
+Assert-Refused 'delegated managed service account' { New-ADServiceAccount sadtest-dmsa -DNSHostName "sadtest-dmsa.$($adDomain.DNSRoot)" -CreateDelegatedServiceAccount -Server $Server -WhatIf } 'ADNotSupportedException' 'delegated managed service accounts'
+Assert-Live 'fine-grained password policies read' ($null -eq (Get-ADFineGrainedPasswordPolicy -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADFineGrainedPasswordPolicy] }))
+Assert-Live 'service accounts read' ($null -eq (Get-ADServiceAccount -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADServiceAccount] }))
+
+# The password replication policy belongs to read-only controllers: for a
+# writable one each cmdlet writes a non-terminating error and returns nothing.
+if (-not $controller.IsReadOnly) {
+    $writable = 'not a read-only domain controller'
+    Assert-NonTerminating 'PRP of a writable controller' { Get-ADDomainControllerPasswordReplicationPolicy $controller.Name -Denied -Server $Server } 'ADException' $writable
+    Assert-NonTerminating 'PRP usage of a writable controller' { Get-ADDomainControllerPasswordReplicationPolicyUsage $controller.Name -AuthenticatedAccounts -Server $Server } 'ADException' $writable
+    Assert-NonTerminating 'resultant PRP on a writable controller' { Get-ADAccountResultantPasswordReplicationPolicy $SamAccountName $controller.Name -Server $Server } 'ADException' $writable
+    Assert-NonTerminating 'PRP added on a writable controller' { Add-ADDomainControllerPasswordReplicationPolicy $controller.Name -AllowedList $SamAccountName -Server $Server -WhatIf } 'ADException' $writable
+    Assert-NonTerminating 'PRP removed on a writable controller' { Remove-ADDomainControllerPasswordReplicationPolicy $controller.Name -DeniedList $SamAccountName -Server $Server -WhatIf } 'ADException' $writable
+    Assert-NonTerminating 'PRP of the -Server controller' { Add-ADDomainControllerPasswordReplicationPolicy -DeniedList $SamAccountName -Server $Server -WhatIf } 'ADException' $writable
+}
 
 if ($IdleSeconds -gt 0) {
     # Reads after a pause longer than the server keeps an idle session.

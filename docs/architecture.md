@@ -106,7 +106,13 @@ domain, forest, domain controller, default password policy and trust reads,
 The writes are in `Cmdlets/ObjectWriteCmdlets.cs` (the `New-`, `Set-` and
 `Remove-` cmdlets, rename and move), `Cmdlets/AccountWriteCmdlets.cs` (the
 account cmdlets and passwords) and `Cmdlets/MembershipWriteCmdlets.cs` (group
-membership), over `ADCmdlet.Writing.cs` (parameters and properties turned into
+membership, and the other linked lists written the same way). Wave W3 adds
+`Cmdlets/PolicyWriteCmdlets.cs` (fine-grained and default password policies),
+`Cmdlets/ServiceAccountWriteCmdlets.cs` (managed service accounts and the
+computers that host them), `Cmdlets/DomainWriteCmdlets.cs` (the domain, the
+forest and their functional levels) and `Cmdlets/ReplicationPolicyCmdlets.cs`
+(the password replication policy of read-only controllers). All of them are
+over `ADCmdlet.Writing.cs` (parameters and properties turned into
 attribute changes, account bits and descriptor edits applied to the object's
 current state, values encoded by syntax). The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
 paged searches streamed as they arrive, `-Properties` checked against the
@@ -349,6 +355,8 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | Faults carry no LDAP error code | The code is read from the fault text when it is there, as in `(32, 'No such Base DN: ...')`; otherwise `ADException.ErrorCode` is 0 |
 | Requests run as the caller, but reads are not filtered by attribute ACLs | Writes are checked against the caller's token. A caller can read attributes the directory would hide from their own account ([ADWS issue #17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)), and the client cannot correct that |
 | Authentication is Negotiate/Kerberos only | `-AuthType Basic` raises `ADNotSupportedException` |
+| The `LdapSyntax` of an attribute comes from a fixed list of names in samba-adws, not from the schema: a Boolean attribute missing from it, such as `isCriticalSystemObject`, `msDS-ExpirePasswordsOnSmartCardOnlyAccounts` or `msDS-PasswordComplexityEnabled`, comes as `UnicodeString` (seen against 1.0.5) | The properties the module defines from such an attribute, such as the password policy flags, are read from their text as Booleans; the attribute itself named in `-Properties` stays text. A Windows client receives the same syntax |
+| The server's WCF binary encoding picks a record for each text from what the text looks like, which changes some values on the way: `TRUE` and `False` arrive as `true` and `false`, `01234` as `1234`, `1.50` as `1.5`, an upper-case GUID in lower case and `ab==` as `aQ==`, and a text such as `INFOS` makes the read fail with `could not convert string to float` (seen against 1.0.5 on a test user's `description`, which the directory held as written) | The module cannot restore what the encoding changed, and a Windows client receives the same values: the fix belongs to samba-adws. Writes are not affected |
 | A session with no request for 10 seconds is ended, with the enumerations it holds; 1.0.4 waits 5 minutes, and 1.0.5 makes it the setting `ADWS_IDLE_TIMEOUT` (300 seconds by default) | A read the ended session could not answer is sent again on a new channel, and a write on a channel idle for more than 5 seconds goes on a new one ([Session pooling](#session-pooling)); a search whose next page is asked for after the server has ended the session stops with `Invalid or expired enumeration context`, as the live tests with `-IdleSeconds 310` observed against 1.0.5 |
 
 ## Repository layout

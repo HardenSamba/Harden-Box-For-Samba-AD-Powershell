@@ -99,9 +99,11 @@ public abstract partial class ADCmdlet
     // Set-ADObject, Set-ADGroup, Set-ADOrganizationalUnit, Set-ADUser and
     // Set-ADComputer: the named parameters, then the -Remove, -Add, -Replace
     // and -Clear tables, or the properties of -Instance changed since it was
-    // read, written to the object in one pass.
+    // read, written to the object in one pass. A check given sees the plan
+    // before anything is written.
     protected void SetObject(ADType type, ADEntity? identity, ADEntity? instance, string? partition, Hashtable? add,
-                             Hashtable? remove, Hashtable? replace, string[]? clear, bool passThru)
+                             Hashtable? remove, Hashtable? replace, string[]? clear, bool passThru,
+                             Action<string, WritePlan>? check = null)
     {
         var plan = new WritePlan();
         string dn;
@@ -117,6 +119,7 @@ public abstract partial class ADCmdlet
         }
         ApplyProperties(plan, type, BoundProperties());
         ApplyTables(plan, remove, add, replace, clear);
+        check?.Invoke(dn, plan);
         if (!ShouldProcess(dn, "Set"))
         {
             return;

@@ -19,16 +19,19 @@ public abstract partial class ADCmdlet
     // already gone (16, or 53 for a link removed before).
     private static bool IsMembershipNoise(ADException error) => error.ErrorCode is 1316 or 8305 or 8202 or 8245;
 
-    // The members of a group, by distinguished name.
-    protected HashSet<string> MembersOf(string groupDn) =>
-        new(Strings(ReadEntry(groupDn, new[] { "member" }), "member"), StringComparer.OrdinalIgnoreCase);
+    // The values of a link attribute of an object, such as the members of a
+    // group, by distinguished name.
+    protected HashSet<string> LinkedValues(string dn, string attribute) =>
+        new(Strings(ReadEntry(dn, new[] { attribute }), attribute), StringComparer.OrdinalIgnoreCase);
 
     // Adds members to a group or removes them, writing only what changes. With
     // strict, a member already there (add) or not there (remove) is an error,
-    // as -DisablePermissiveModify asks.
-    protected void ChangeMembers(string groupDn, IReadOnlyCollection<string> members, bool add, bool strict, TimeSpan? timeToLive = null)
+    // as -DisablePermissiveModify asks. Another link attribute of
+    // distinguished names, such as msDS-PSOAppliesTo, is changed the same way.
+    protected void ChangeMembers(string groupDn, IReadOnlyCollection<string> members, bool add, bool strict,
+                                 TimeSpan? timeToLive = null, string attribute = "member")
     {
-        var present = MembersOf(groupDn);
+        var present = LinkedValues(groupDn, attribute);
         var change = new List<string>();
         foreach (string member in members.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -54,7 +57,7 @@ public abstract partial class ADCmdlet
             : dn => DirectoryValue.Of(dn);
         try
         {
-            Directory(c => { c.Modify(groupDn, new[] { new AttributeChange("member", operation, change.Select(value).ToList()) }); return 0; });
+            Directory(c => { c.Modify(groupDn, new[] { new AttributeChange(attribute, operation, change.Select(value).ToList()) }); return 0; });
         }
         catch (ADException error) when (!strict && IsMembershipNoise(error) && change.Count > 1)
         {
@@ -63,7 +66,7 @@ public abstract partial class ADCmdlet
             {
                 try
                 {
-                    Directory(c => { c.Modify(groupDn, new[] { new AttributeChange("member", operation, new[] { value(member) }) }); return 0; });
+                    Directory(c => { c.Modify(groupDn, new[] { new AttributeChange(attribute, operation, new[] { value(member) }) }); return 0; });
                 }
                 catch (ADException again) when (IsMembershipNoise(again))
                 {

@@ -2,8 +2,10 @@
 # Active Directory Web Services, with a Kerberos ticket of an account that may
 # create objects. Every write happens under OU=SambaAD-Test, which the test
 # creates unprotected at the top of the domain and removes with everything
-# under it at the end, whatever happened. It refuses to run if that OU is
-# already there. tests/README.md says how to run it.
+# under it at the end, whatever happened; the one object that cannot live
+# there, a fine-grained password policy, is named SambaAD-Test-PSO and
+# removed the same way. It refuses to run if either is already there.
+# tests/README.md says how to run it.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -50,6 +52,12 @@ $domain = (Get-ADRootDSE).defaultNamingContext
 $find = { Get-ADOrganizationalUnit -LDAPFilter '(ou=SambaAD-Test)' -SearchBase $domain -SearchScope OneLevel }
 if (& $find) {
     throw "OU=SambaAD-Test already exists under $domain; remove it before running this test."
+}
+# Password settings objects live in the domain's Password Settings
+# Container, never in an OU: the test's own are named after it.
+$findPolicies = { @(Get-ADFineGrainedPasswordPolicy -LDAPFilter '(name=SambaAD-Test-PSO*)') }
+if ((& $findPolicies).Count -gt 0) {
+    throw "A password policy named SambaAD-Test-PSO* already exists under $domain; remove it before running this test."
 }
 
 try {
@@ -229,6 +237,78 @@ try {
     Remove-ADObject $moved -Confirm:$false
     Assert-Live 'Remove-ADObject' (@(Get-ADObject -LDAPFilter '(objectClass=contact)' -SearchBase $base).Count -eq 0)
 
+    # Managed service accounts: a group one by default, enabled, its
+    # password the controller's to compute; a standalone one with
+    # -RestrictToSingleComputer; and the computers they are hosted on.
+    $dnsRoot = (Get-ADDomain).DNSRoot
+    $readers = New-ADGroup -Name sadtest-readers -GroupScope Global -Path $base -PassThru
+    $gmsa = New-ADServiceAccount -Name sadtest-gmsa -DNSHostName "sadtest-gmsa.$dnsRoot" -Path $base -PrincipalsAllowedToRetrieveManagedPassword $readers -PassThru
+    $read = Get-ADServiceAccount sadtest-gmsa -Properties userAccountControl, ManagedPasswordIntervalInDays, PrincipalsAllowedToRetrieveManagedPassword, DNSHostName
+    Assert-Live 'New-ADServiceAccount group account' ($gmsa -is [SambaAD.Management.ADServiceAccount] -and $read.ObjectClass -eq 'msDS-GroupManagedServiceAccount' -and
+        $read.SamAccountName -eq 'sadtest-gmsa$' -and $read.DNSHostName -eq "sadtest-gmsa.$dnsRoot") "got $($read.ObjectClass) $($read.SamAccountName)"
+    Assert-Live 'group account enabled, 4096' ($read.Enabled -eq $true -and $read.userAccountControl -eq 4096) "got $($read.userAccountControl)"
+    Assert-Live 'password interval defaults to 30 days' ($read.ManagedPasswordIntervalInDays -eq 30)
+    Assert-Live 'principals allowed to retrieve the password' ("$($read.PrincipalsAllowedToRetrieveManagedPassword)" -eq $readers.DistinguishedName) "got $($read.PrincipalsAllowedToRetrieveManagedPassword)"
+    New-ADServiceAccount -Name sadtest-gmsa2 -DNSHostName "sadtest-gmsa2.$dnsRoot" -Path $base -Enabled $false -ManagedPasswordIntervalInDays 7
+    $read = Get-ADServiceAccount sadtest-gmsa2 -Properties ManagedPasswordIntervalInDays
+    Assert-Live 'New-ADServiceAccount -Enabled $false, own interval' ($read.Enabled -eq $false -and $read.ManagedPasswordIntervalInDays -eq 7)
+    New-ADServiceAccount -Name sadtest-out -RestrictToOutboundAuthenticationOnly -Path $base
+    $read = Get-ADServiceAccount sadtest-out -Properties DNSHostName
+    Assert-Live 'outbound-only account has no host name' ($read.ObjectClass -eq 'msDS-GroupManagedServiceAccount' -and [string]::IsNullOrEmpty($read.DNSHostName))
+    $msa = New-ADServiceAccount -Name sadtest-msa -RestrictToSingleComputer -Path $base -PassThru
+    $read = Get-ADServiceAccount sadtest-msa -Properties userAccountControl, pwdLastSet
+    Assert-Live 'standalone account enabled with a password' ($read.ObjectClass -eq 'msDS-ManagedServiceAccount' -and $read.Enabled -eq $true -and
+        $read.userAccountControl -eq 4096 -and $read.pwdLastSet -gt 0) "got $($read.ObjectClass) $($read.userAccountControl)"
+    New-ADServiceAccount -Name sadtest-whatif -RestrictToSingleComputer -Path $base -WhatIf
+    Assert-Live 'New-ADServiceAccount -WhatIf writes nothing' (@(Get-ADServiceAccount -Filter "Name -eq 'sadtest-whatif'").Count -eq 0)
+
+    Set-ADServiceAccount sadtest-gmsa -Description 'service' -ServicePrincipalNames @{ Add = "HTTP/sadtest-gmsa.$dnsRoot" } -KerberosEncryptionType AES256 `
+        -PrincipalsAllowedToRetrieveManagedPassword $readers, $computer
+    $read = Get-ADServiceAccount sadtest-gmsa -Properties description, servicePrincipalName, KerberosEncryptionType, PrincipalsAllowedToRetrieveManagedPassword
+    Assert-Live 'Set-ADServiceAccount' ($read.description -eq 'service' -and @($read.servicePrincipalName) -contains "HTTP/sadtest-gmsa.$dnsRoot" -and
+        "$($read.KerberosEncryptionType)" -eq 'AES256' -and @($read.PrincipalsAllowedToRetrieveManagedPassword).Count -eq 2) "got $($read.KerberosEncryptionType) $($read.PrincipalsAllowedToRetrieveManagedPassword)"
+
+    $passed = Add-ADComputerServiceAccount sadtest-pc -ServiceAccount $msa -PassThru
+    Add-ADComputerServiceAccount sadtest-pc -ServiceAccount sadtest-msa
+    Assert-Live 'Add-ADComputerServiceAccount, permissive' ($passed -is [SambaAD.Management.ADComputer] -and
+        "$(@(Get-ADComputerServiceAccount sadtest-pc).Name)" -eq 'sadtest-msa' -and "$((Get-ADServiceAccount sadtest-msa).HostComputers)" -eq $computer.DistinguishedName)
+    Remove-ADComputerServiceAccount sadtest-pc -ServiceAccount sadtest-msa -Confirm:$false
+    Assert-Live 'Remove-ADComputerServiceAccount' (@(Get-ADComputerServiceAccount sadtest-pc).Count -eq 0 -and @((Get-ADServiceAccount sadtest-msa).HostComputers).Count -eq 0)
+    Remove-ADServiceAccount sadtest-gmsa2 -Confirm:$false
+    Assert-Refused 'removed service account is gone' { Get-ADServiceAccount sadtest-gmsa2 } 'ADIdentityNotFoundException'
+
+    # Fine-grained password policies, in the Password Settings Container: the
+    # settings not given are the domain's; a precedence already held is
+    # refused before anything is written.
+    $precedence = 4242
+    while (@(Get-ADFineGrainedPasswordPolicy -LDAPFilter "(msDS-PasswordSettingsPrecedence=$precedence)").Count -gt 0) { $precedence++ }
+    $defaults = Get-ADDefaultDomainPasswordPolicy
+    $pso = New-ADFineGrainedPasswordPolicy -Name SambaAD-Test-PSO -Precedence $precedence -MinPasswordLength 9 -ProtectedFromAccidentalDeletion $false -PassThru
+    Assert-Live 'New-ADFineGrainedPasswordPolicy' ($pso -is [SambaAD.Management.ADFineGrainedPasswordPolicy] -and $pso.Precedence -eq $precedence -and
+        $pso.MinPasswordLength -eq 9 -and $pso.DistinguishedName -like 'CN=SambaAD-Test-PSO,CN=Password Settings Container,CN=System,*')
+    Assert-Live 'settings not given are the domain''s' ($pso.PasswordHistoryCount -eq $defaults.PasswordHistoryCount -and $pso.MaxPasswordAge -eq $defaults.MaxPasswordAge -and
+        $pso.LockoutDuration -eq $defaults.LockoutDuration -and $pso.ComplexityEnabled -is [bool] -and $pso.ComplexityEnabled -eq $defaults.ComplexityEnabled)
+    Assert-Refused 'precedence already held' { New-ADFineGrainedPasswordPolicy -Name SambaAD-Test-PSO2 -Precedence $precedence -ProtectedFromAccidentalDeletion $false } 'ADException' 'already assigned'
+    Assert-Live 'the refused policy was not created' ((& $findPolicies).Count -eq 1)
+    Set-ADFineGrainedPasswordPolicy SambaAD-Test-PSO -MaxPasswordAge 0 -LockoutThreshold 5 -ReversibleEncryptionEnabled $false -Description 'test policy'
+    $read = Get-ADFineGrainedPasswordPolicy SambaAD-Test-PSO -Properties description
+    Assert-Live 'Set-ADFineGrainedPasswordPolicy' ($read.MaxPasswordAge -eq [timespan]::Zero -and $read.LockoutThreshold -eq 5 -and
+        $read.ReversibleEncryptionEnabled -eq $false -and $read.description -eq 'test policy') "got $($read.MaxPasswordAge) $($read.LockoutThreshold)"
+    Set-ADFineGrainedPasswordPolicy SambaAD-Test-PSO -MinPasswordLength 12 -WhatIf
+    Assert-Live 'Set-ADFineGrainedPasswordPolicy -WhatIf writes nothing' ((Get-ADFineGrainedPasswordPolicy SambaAD-Test-PSO).MinPasswordLength -eq 9)
+
+    $passed = Add-ADFineGrainedPasswordPolicySubject SambaAD-Test-PSO -Subjects sadtest-user, $readers -PassThru
+    Add-ADFineGrainedPasswordPolicySubject SambaAD-Test-PSO -Subjects sadtest-user
+    $subjects = @(Get-ADFineGrainedPasswordPolicySubject SambaAD-Test-PSO)
+    Assert-Live 'Add-ADFineGrainedPasswordPolicySubject, permissive' ($passed -is [SambaAD.Management.ADFineGrainedPasswordPolicy] -and @($passed.AppliesTo).Count -eq 2 -and
+        $subjects.Count -eq 2 -and $subjects.Name -contains 'sadtest-readers')
+    Assert-Live 'the policy applies to the user' ((Get-ADUserResultantPasswordPolicy sadtest-user).DistinguishedName -eq $pso.DistinguishedName)
+    Remove-ADFineGrainedPasswordPolicySubject SambaAD-Test-PSO -Subjects sadtest-user -Confirm:$false
+    Assert-Live 'Remove-ADFineGrainedPasswordPolicySubject' ("$(@(Get-ADFineGrainedPasswordPolicySubject SambaAD-Test-PSO).Name)" -eq 'sadtest-readers' -and
+        $null -eq (Get-ADUserResultantPasswordPolicy sadtest-user))
+    Remove-ADFineGrainedPasswordPolicy SambaAD-Test-PSO -Confirm:$false
+    Assert-Live 'Remove-ADFineGrainedPasswordPolicy' ((& $findPolicies).Count -eq 0)
+
     # Removal.
     Remove-ADUser sadtest-template -Confirm:$false
     Remove-ADComputer sadtest-pc -Confirm:$false
@@ -245,6 +325,15 @@ catch {
     $script:failures.Add("stopped: $($_.Exception.GetType().Name): $_ $($_.ScriptStackTrace)")
 }
 finally {
+    foreach ($policy in & $findPolicies) {
+        if ((Get-ADFineGrainedPasswordPolicy $policy -Properties ProtectedFromAccidentalDeletion).ProtectedFromAccidentalDeletion) {
+            Set-ADFineGrainedPasswordPolicy $policy -ProtectedFromAccidentalDeletion $false
+        }
+        Remove-ADFineGrainedPasswordPolicy $policy -Confirm:$false
+    }
+    if ((& $findPolicies).Count -gt 0) {
+        $script:failures.Add('cleanup: a SambaAD-Test-PSO password policy is still there')
+    }
     $left = & $find
     if ($left) {
         foreach ($object in Get-ADObject -LDAPFilter '(objectClass=*)' -SearchBase $left.DistinguishedName -Properties ProtectedFromAccidentalDeletion) {
