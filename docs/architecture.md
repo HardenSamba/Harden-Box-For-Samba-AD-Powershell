@@ -180,9 +180,20 @@ and rebuilds the descriptors that `ProtectedFromAccidentalDeletion` and
 
 `DirectoryClient` asks the directory questions over a session: the RootDSE,
 read once per cmdlet invocation and kept for its naming contexts; one object
-read whole; and a paged search. `ADGetCmdlet` collects every page of a search
-before it writes the first object, so `-ResultSetSize` is what bounds the work
-of a large search, not `Select-Object -First`.
+read whole; and a paged search. The cmdlets built on `ADGetCmdlet`, such as
+`Get-ADUser` and `Get-ADObject`, and `Search-ADAccount` write each object of a
+search as its page arrives and ask for the next page only once the pipeline has
+taken the last object of the current one; the membership and topology cmdlets
+read their whole answer before they write. A pipeline that takes its time over
+each object, such as `Get-ADUser -Filter * | Set-ADUser ...`, or
+`-Properties *`, which reads each object whole before writing it, keeps the
+search waiting meanwhile. The enumeration lives in the server's session on the
+enumeration endpoint, which samba-adws ends once it has had no request for 5
+minutes by default (10 seconds before 1.0.4; from 1.0.5 the setting
+`ADWS_IDLE_TIMEOUT`): a search whose next page is asked for later
+than that stops with the server's fault `Invalid or expired enumeration
+context`, as `tests/test_live.ps1 -IdleSeconds 310` observed against
+samba-adws 1.0.5.
 
 A SOAP fault becomes an `AdwsFaultException` carrying the fault code and
 subcode, the reason text, and the directory error details of MS-WSDS (LDAP
@@ -224,13 +235,51 @@ Sessions live in a process-wide pool keyed by host, ADWS port and instance,
 compared without regard to case. The first cmdlet to name a controller opens
 its session; every later cmdlet of the same `pwsh` process that names the same
 controller, port and instance reuses it. Within a session, each endpoint's
-channel is opened on first use and kept. Calls on one session are serialised
-by a lock.
+channel is opened on first use and reused, and replaced as the next paragraphs
+say. Calls on one session are serialised by a lock.
 
-A call whose channel was found closed is retried once on a new channel. A
-communication failure or a timeout during an exchange removes the session from
-the pool and disposes of it, and the cmdlet reports `ADServerDownException`;
-the next cmdlet connects again. Opening a channel, sending a request and
+samba-adws ends a session that has had no request for 5 minutes by default
+(1.0.2 and 1.0.3 after 10 seconds; from 1.0.5 the setting `ADWS_IDLE_TIMEOUT`
+of the controller, from 1 second to a day), with the enumerations it holds, and a client learns
+it only when its next request fails: the channel still reports itself open
+until then, as observed against 1.0.3. The next request then fails to be sent,
+or is met by the session closing without an answer, or by a reset of the
+connection when the server's side of it is gone, for instance after the client
+slept through the server's close or after the controller restarted. The module
+does not take a closing or reset session as proof that the server left the
+request unread: a session also ends without an answer when the server's
+process stops after reading a request, for instance if it fails or is killed
+before it replies.
+
+So the module treats reads and writes apart. The reads, `Get`, `Enumerate`,
+`Pull` and `Release`, keep their channel whatever its age, since a search in
+progress has its context in the server's session on that channel; a read that
+cannot be sent, or whose session closes or is reset without an answer, is sent
+once more on a new channel, which is safe because a read changes nothing. A
+`Pull` sent again reaches a session that never held its enumeration and stops
+with the server's `Invalid or expired enumeration context`. A write on a
+channel idle for more than 5 seconds goes on a new channel instead, which costs
+one reconnection, so that a write does not meet a session the server has
+ended. This holds while the server keeps an idle session for 10 seconds or
+more, as every samba-adws release does by default: a controller whose
+`ADWS_IDLE_TIMEOUT` is set below that can end a session a write is sent on,
+and the write then fails with `ADServerDownException`. A write that cannot be sent is sent
+once more on a new channel, since the connection was closed before it. A write
+whose session closes or is reset without an answer is not sent again, since
+the server may have applied it; the cmdlet reports `ADServerDownException`. The
+idle time is read on the wall clock, so time the computer spent asleep counts.
+Reads, writes and a held search after a pause longer than the server keeps a
+session were run against samba-adws 1.0.5 at its default
+(`tests/test_live.ps1` and `tests/test_live_write.ps1` with `-IdleSeconds
+310`); the reset, the crash and the setting below 10 seconds follow from the
+code of the module and of samba-adws and have not been run.
+
+Any other communication failure or timeout during an exchange removes the
+session from the pool and disposes of it, aborting its connections rather than
+waiting on a server that may be gone, and the cmdlet reports
+`ADServerDownException`; the next cmdlet connects again. A cmdlet still using
+a session disposed that way, such as a search earlier in the same pipeline,
+reports `ADServerDownException` too. Opening a channel, sending a request and
 receiving its answer are each bounded by two minutes.
 
 `-Credential` gives a session of its own, outside the pool.
@@ -238,8 +287,12 @@ receiving its answer are each bounded by two minutes.
 Kerberos authenticates a channel when it opens. A channel kept open keeps the
 identity it opened with: obtaining another principal's ticket in the same
 `pwsh` process does not change the identity of a controller already
-connected to until that channel is reopened. This follows from the design and
-has not been tested; start a new `pwsh` to change identity.
+connected to until that channel is reopened. A write after 5 idle seconds, and
+any request after a failure or after the server ended the session, opens a new
+channel with the ticket current at that moment, while reads keep their
+channels: a new ticket can therefore reach writes before reads. This follows
+from the design and has not been tested; start a new `pwsh` to change
+identity.
 
 ## Code generation
 
@@ -296,6 +349,7 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | Faults carry no LDAP error code | The code is read from the fault text when it is there, as in `(32, 'No such Base DN: ...')`; otherwise `ADException.ErrorCode` is 0 |
 | Requests run as the caller, but reads are not filtered by attribute ACLs | Writes are checked against the caller's token. A caller can read attributes the directory would hide from their own account ([ADWS issue #17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)), and the client cannot correct that |
 | Authentication is Negotiate/Kerberos only | `-AuthType Basic` raises `ADNotSupportedException` |
+| A session with no request for 10 seconds is ended, with the enumerations it holds; 1.0.4 waits 5 minutes, and 1.0.5 makes it the setting `ADWS_IDLE_TIMEOUT` (300 seconds by default) | A read the ended session could not answer is sent again on a new channel, and a write on a channel idle for more than 5 seconds goes on a new one ([Session pooling](#session-pooling)); a search whose next page is asked for after the server has ended the session stops with `Invalid or expired enumeration context`, as the live tests with `-IdleSeconds 310` observed against 1.0.5 |
 
 ## Repository layout
 

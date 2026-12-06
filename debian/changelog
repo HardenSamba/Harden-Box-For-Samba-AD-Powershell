@@ -15,6 +15,10 @@ samba-powershell (0.3.0-1) unstable; urgency=medium
     the locator.
   * Drop the Python backend, python3-ldap and the LDAP transport, and
     install.sh: Install-SambaAD.ps1 installs the standalone module.
+  * Keep one session per controller across cmdlets, and reconnect by
+    itself when samba-adws has ended it for idleness: a read the ended
+    session could not answer is sent once more on a new connection, and a
+    write on a connection idle for more than 5 seconds goes on a new one.
 
  -- CaracalC <martin.ptit@gmail.com>  Thu, 03 Dec 2026 23:00:00 +0100
 

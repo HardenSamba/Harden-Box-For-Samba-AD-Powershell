@@ -9,6 +9,11 @@ param(
     [Parameter(Mandatory)]
     [string]$Server,
 
+    # A pause longer than the server keeps an idle session, after which the
+    # module must reconnect by itself: 310 for samba-adws 1.0.4 and later at
+    # their default, which end a session after 5 minutes. 0, the default, skips that check.
+    [int]$IdleSeconds = 0,
+
     [string]$ModulePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/module/SambaAD/SambaAD.psd1')
 )
 
@@ -75,6 +80,16 @@ try {
     Assert-Live 'New-ADUser disabled, 514' ($read.Enabled -eq $false -and $read.userAccountControl -eq 514)
     Assert-Live 'New-ADUser attributes' ($read.telephoneNumber -eq '+33 1 00' -and $read.description -eq 'first' -and $read.Surname -eq 'User')
     Assert-Refused 'New-ADUser name taken' { New-ADUser -Name 'Other' -SamAccountName sadtest-user -Path $base } 'ADIdentityAlreadyExistsException' 'already exists'
+
+    if ($IdleSeconds -gt 0) {
+        # Writes after a pause longer than the server keeps an idle session,
+        # on the search, resource and factory endpoints.
+        Start-Sleep -Seconds $IdleSeconds
+        Set-ADUser sadtest-user -Description 'after a pause'
+        New-ADOrganizationalUnit -Name AfterPause -Path $base -ProtectedFromAccidentalDeletion $false
+        Assert-Live "writes after $IdleSeconds seconds idle" ((Get-ADUser sadtest-user -Properties description).description -eq 'after a pause' -and
+            @(Get-ADOrganizationalUnit -LDAPFilter '(ou=AfterPause)' -SearchBase $base).Count -eq 1)
+    }
 
     Set-ADUser sadtest-user -Title Tester -Description $null -Add @{ otherTelephone = '1', '2' } -Replace @{ info = 'notes' }
     $read = Get-ADUser sadtest-user -Properties title, description, otherTelephone, info

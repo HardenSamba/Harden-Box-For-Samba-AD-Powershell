@@ -113,6 +113,17 @@ Samba AD and samba-adws 1.0.2 reported 66 of 66 checks passed. Its check of a
 cmdlet not implemented yet uses a read, so that the script stays read-only
 whatever is implemented later.
 
+`-IdleSeconds` adds two checks after a pause that long, which must be longer
+than the server keeps an idle session: `-IdleSeconds 310` for samba-adws 1.0.4,
+or 1.0.5 left at its default `ADWS_IDLE_TIMEOUT`, which end a session after 5
+minutes, or 12 for 1.0.2 and 1.0.3, which end it
+after 10 seconds. Reads after the pause must reconnect by themselves. A search
+whose first page a pipeline holds as long must return that page, then stop with
+the server's `Invalid or expired enumeration context`, since the server ended
+the enumeration with the session, and never as a server that cannot be reached.
+The run takes about twice the pause longer. With `-IdleSeconds 310`, a run
+against samba-adws 1.0.5 at its default reported 68 of 68 checks passed.
+
 `test_live_write.ps1` checks the write cmdlets against the same kind of
 controller, with a ticket of an account that may create objects at the top of
 the domain, such as `Administrator`:
@@ -138,7 +149,10 @@ unknown attributes, values given as text through `-Instance`, lists edited in
 place, templates, objects not found by name, and the Windows error ids. A run
 against samba-adws 1.0.2 reported 65 of 65 checks passed, with
 the wrong-current-password check skipped because that server cannot change a
-password with the current one.
+password with the current one. `-IdleSeconds`, as for `test_live.ps1`, adds a
+check that writes after such a pause reconnect by themselves; with
+`-IdleSeconds 310`, a run against samba-adws 1.0.5 reported 67 of 67 checks
+passed.
 
 No CI job runs it: none provisions a controller with samba-adws. It does not
 replace the offline tests.

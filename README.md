@@ -384,7 +384,14 @@ Against the samba-adws release tried, 1.0.2:
   -OldPassword`) fails on the server, which cannot give Samba the client's
   address; `-Reset` works;
 - faults carry no error code; the module reads the LDAP result code, and the
-  Windows error code Samba puts in front of its text, from the fault's text.
+  Windows error code Samba puts in front of its text, from the fault's text;
+- a session that has had no request for 10 seconds is ended, with the searches
+  it holds, so a search whose next page is asked for later than that, behind a
+  slow pipeline or `-Properties *` beyond one page, stops with `Invalid or
+  expired enumeration context`. samba-adws 1.0.4 waits 5 minutes, and 1.0.5
+  makes it the setting `ADWS_IDLE_TIMEOUT`, which this module needs at 10
+  seconds or more. The module reconnects by itself for the next request
+  ([Session pooling](docs/architecture.md#session-pooling)).
 
 No write surface is considered safe or complete until it has a live allow and
 deny proof.
