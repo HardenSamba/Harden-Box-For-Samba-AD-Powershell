@@ -37,7 +37,7 @@ authenticates with the caller's Kerberos ticket.
 `Get-ADDomainControllerPasswordReplicationPolicy`,
 `Get-ADDomainControllerPasswordReplicationPolicyUsage` and
 `Get-ADAccountResultantPasswordReplicationPolicy`. `tests/test_live.ps1`
-passed 89 of 89 checks against a lab controller running Samba AD 4.22 and
+passed 115 of 115 checks against a lab controller running Samba AD 4.22 and
 samba-adws 1.0.5, without writing anything.
 
 **45 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
@@ -397,6 +397,12 @@ Against the samba-adws release tried, 1.0.2:
   address; `-Reset` works;
 - faults carry no error code; the module reads the LDAP result code, and the
   Windows error code Samba puts in front of its text, from the fault's text;
+- some values are changed on their way back, by the server's binary encoding
+  and by the syntax it gives each attribute: text such as `TRUE`, `01234` or
+  `1.50` comes back as `true`, `1234` or `1.5`, a text such as `INFOS` makes
+  the read fail, and a Boolean attribute such as `isCriticalSystemObject`
+  comes back as text; seen against 1.0.5, and the same for a Windows client
+  ([Server facts](docs/architecture.md#server-facts-that-constrain-the-module));
 - a session that has had no request for 10 seconds is ended, with the searches
   it holds, so a search whose next page is asked for later than that, behind a
   slow pipeline or `-Properties *` beyond one page, stops with `Invalid or
@@ -511,7 +517,7 @@ when its output differs from what is committed.
 
 ### The live test
 
-`tests/test_live.ps1` runs 89 read-only checks against a real controller that
+`tests/test_live.ps1` runs 115 read-only checks against a real controller that
 runs samba-adws, with a Kerberos ticket obtained beforehand:
 
 ```bash
@@ -584,7 +590,7 @@ Tracked in
 No check gates a merge: the default branch has no protection, so a green tick
 is not a condition of merging here.
 
-What has been verified, outside CI: the live tests passed 89 of 89 and 88 of
+What has been verified, outside CI: the live tests passed 115 of 115 and 88 of
 88 against the lab controller; in a Debian 13 container the package builds, passes lintian and
 its tests, and installs, works and removes for root and for `nobody`; and the
 installer tests pass. Nothing has run on Windows.

@@ -144,13 +144,36 @@ public sealed partial class RemoveADFineGrainedPasswordPolicySubjectCommand
 
 // Set-ADDefaultDomainPasswordPolicy: the password and lockout attributes of
 // the domain root, the two flags in its pwdProperties, read and written back
-// with only their bits changed.
+// with only their bits changed. Every value is checked first as "samba-tool
+// domain passwordsettings set" checks it: a password history of 0 to 24, a
+// minimum length of 0 to 14, a minimum age of 0 to 998 days, a maximum age of
+// 0 to 999 days, a lockout duration and observation window of 0 to 99999
+// minutes, and a maximum age, unless it is never, greater than the minimum,
+// either taken from the domain when not given. A setting is never cleared,
+// since samba-tool only gives one a value, and a lockout duration or
+// observation window of zero means never, as samba-tool writes it, as a
+// maximum age of zero does. The values are written through Web Services, so
+// that the cmdlet works wherever the module does, Windows included.
 public sealed partial class SetADDefaultDomainPasswordPolicyCommand
 {
+    // The largest value samba-tool accepts for each setting it bounds, and
+    // its unit: none for a count, a day for an age, a minute for a lockout
+    // period. The smallest is zero for all of them.
+    private static readonly Dictionary<string, (int Most, TimeSpan Unit, string Units)> Ranges = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PasswordHistoryCount"] = (24, TimeSpan.Zero, ""),
+        ["MinPasswordLength"] = (14, TimeSpan.Zero, ""),
+        ["MinPasswordAge"] = (998, TimeSpan.FromDays(1), " days"),
+        ["MaxPasswordAge"] = (999, TimeSpan.FromDays(1), " days"),
+        ["LockoutDuration"] = (99999, TimeSpan.FromMinutes(1), " minutes"),
+        ["LockoutObservationWindow"] = (99999, TimeSpan.FromMinutes(1), " minutes"),
+    };
+
     protected override void ProcessRecord() => Guarded(Identity, () =>
     {
         string domain = DomainNamed(Identity!);
         var changes = new List<AttributeChange>();
+        var given = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         int set = 0;
         int clear = 0;
         foreach (var (name, raw) in BoundProperties())
@@ -159,34 +182,41 @@ public sealed partial class SetADDefaultDomainPasswordPolicyCommand
             {
                 continue;
             }
-            object? value = Unwrap(raw);
+            object value = Unwrap(raw) ?? throw new ArgumentException(
+                $"{name} cannot be cleared: samba-tool domain passwordsettings set only gives a setting of the domain a value.");
+            CheckRange(name, setting.Kind, value);
+            given[name] = value;
             if (setting.Kind == PolicyValue.Flag)
             {
-                if (value != null)
+                if (AsBool(name, value))
                 {
-                    if (AsBool(name, value))
-                    {
-                        set |= setting.Bit;
-                    }
-                    else
-                    {
-                        clear |= setting.Bit;
-                    }
+                    set |= setting.Bit;
+                }
+                else
+                {
+                    clear |= setting.Bit;
                 }
                 continue;
             }
-            changes.Add(new AttributeChange(setting.Domain, ChangeOperation.Replace, value == null
-                ? Array.Empty<DirectoryValue>()
-                : new[] { DirectoryValue.Of(PolicyText(name, setting.Kind, value)) }));
+            changes.Add(new AttributeChange(setting.Domain, ChangeOperation.Replace,
+                new[] { DirectoryValue.Of(DomainText(name, setting.Kind, value)) }));
+        }
+        DirectoryEntry? root = null;
+        if (set != 0 || clear != 0 || given.ContainsKey("MinPasswordAge") || given.ContainsKey("MaxPasswordAge"))
+        {
+            root = ReadEntry(domain, new[] { "pwdProperties", "minPwdAge", "maxPwdAge" })
+                   ?? throw new ADIdentityNotFoundException("Directory object not found");
+        }
+        if (root != null && (given.ContainsKey("MinPasswordAge") || given.ContainsKey("MaxPasswordAge")))
+        {
+            CheckAges(root, given);
         }
         if (!ShouldProcess(domain, "Set"))
         {
             return;
         }
-        if (set != 0 || clear != 0)
+        if (root != null && (set != 0 || clear != 0))
         {
-            var root = ReadEntry(domain, new[] { "pwdProperties" })
-                       ?? throw new ADIdentityNotFoundException("Directory object not found");
             int properties = int.TryParse(root.FirstString("pwdProperties"), out int read) ? read : 0;
             changes.Add(new AttributeChange("pwdProperties", ChangeOperation.Replace,
                 new[] { DirectoryValue.Of(((properties | set) & ~clear).ToString(CultureInfo.InvariantCulture)) }));
@@ -200,4 +230,48 @@ public sealed partial class SetADDefaultDomainPasswordPolicyCommand
             PassThruAs(ADTypes.DefaultDomainPasswordPolicy, domain);
         }
     });
+
+    // Stops on a value outside the range samba-tool accepts for its setting.
+    private static void CheckRange(string name, PolicyValue kind, object value)
+    {
+        if (!Ranges.TryGetValue(name, out var range))
+        {
+            return;
+        }
+        bool inside = kind == PolicyValue.Count
+            ? Converted<int>(name, value) is int count && count >= 0 && count <= range.Most
+            : Converted<TimeSpan>(name, value) is TimeSpan span && span >= TimeSpan.Zero && span <= range.Unit * range.Most;
+        if (!inside)
+        {
+            throw new ArgumentException(
+                $"{name} must be in the range of 0 to {range.Most}{range.Units}, as samba-tool domain passwordsettings set requires.");
+        }
+    }
+
+    // Stops when the maximum password age, unless it is never, would not be
+    // greater than the minimum, each the value given or else the domain's.
+    private static void CheckAges(DirectoryEntry root, Dictionary<string, object> given)
+    {
+        TimeSpan min = given.TryGetValue("MinPasswordAge", out var newMin)
+            ? Converted<TimeSpan>("MinPasswordAge", newMin)
+            : ADTypes.Interval(root, "minPwdAge") as TimeSpan? ?? TimeSpan.Zero;
+        TimeSpan max = given.TryGetValue("MaxPasswordAge", out var newMax)
+            ? Converted<TimeSpan>("MaxPasswordAge", newMax)
+            : ADTypes.Interval(root, "maxPwdAge") as TimeSpan? ?? TimeSpan.Zero;
+        if (max != TimeSpan.Zero && min >= max)
+        {
+            throw new ArgumentException($"MaxPasswordAge ({max}) must be greater than MinPasswordAge ({min}), " +
+                                        "as samba-tool domain passwordsettings set requires.");
+        }
+    }
+
+    // A setting's value as the domain root stores it: a lockout duration or
+    // observation window of zero as the value for never, as samba-tool
+    // writes it.
+    private static string DomainText(string name, PolicyValue kind, object value) =>
+        kind == PolicyValue.Period && (name.Equals("LockoutDuration", StringComparison.OrdinalIgnoreCase) ||
+                                       name.Equals("LockoutObservationWindow", StringComparison.OrdinalIgnoreCase)) &&
+        Converted<TimeSpan>(name, value) == TimeSpan.Zero
+            ? long.MinValue.ToString(CultureInfo.InvariantCulture)
+            : PolicyText(name, kind, value);
 }

@@ -252,21 +252,54 @@ What the writes do not do yet:
 | `New-ADFineGrainedPasswordPolicy` | A `msDS-PasswordSettings` object in the domain's `CN=Password Settings Container,CN=System`. Each of the nine settings not given takes the domain's own value, as `samba-tool domain passwordsettings pso create` does: the class requires all of them and the Windows page gives no default. Not protected from accidental deletion unless `-ProtectedFromAccidentalDeletion $true`, for the same reason |
 | `Set-ADFineGrainedPasswordPolicy`, `Remove-ADFineGrainedPasswordPolicy` | As `Set-ADObject` and `Remove-ADObject` |
 | `Add-ADFineGrainedPasswordPolicySubject`, `Remove-ADFineGrainedPasswordPolicySubject` | Only the users and groups that change, in one write of `msDS-PSOAppliesTo`; `-Partition` is where the policy is looked up |
-| `Set-ADDefaultDomainPasswordPolicy` | `lockoutDuration`, `lockOutObservationWindow`, `lockoutThreshold`, `maxPwdAge`, `minPwdAge`, `minPwdLength` and `pwdHistoryLength` of the domain root; `ComplexityEnabled` and `ReversibleEncryptionEnabled` as bits 0x1 and 0x10 of `pwdProperties`, read and written back with only those bits changed |
+| `Set-ADDefaultDomainPasswordPolicy` | `lockoutDuration`, `lockOutObservationWindow`, `lockoutThreshold`, `maxPwdAge`, `minPwdAge`, `minPwdLength` and `pwdHistoryLength` of the domain root; `ComplexityEnabled` and `ReversibleEncryptionEnabled` as bits 0x1 and 0x10 of `pwdProperties`, read and written back with only those bits changed; each value checked first as `samba-tool domain passwordsettings set` checks it |
 | `New-ADServiceAccount` | A group managed service account (`msDS-GroupManagedServiceAccount`) under the domain's Managed Service Accounts container, found through its well-known GUID: `sAMAccountName` the name and `$` unless given, `msDS-ManagedPasswordInterval` 30 days unless `-ManagedPasswordIntervalInDays` gives another (0 means 30, as the Windows page says), and `userAccountControl` 4096, enabled, unless `-Enabled $false`. `-RestrictToSingleComputer` makes a standalone one (`msDS-ManagedServiceAccount`) created as a computer is: 4098, then `-AccountPassword` or a random password, then enabled unless `-Enabled $false`. `-RestrictToOutboundAuthenticationOnly` makes a group account that needs no `-DNSHostName` |
 | `Set-ADServiceAccount`, `Remove-ADServiceAccount` | As `Set-ADComputer` and `Remove-ADComputer` |
 | `Add-ADComputerServiceAccount`, `Remove-ADComputerServiceAccount` | Only the accounts that change, in one write of the computer's `msDS-HostServiceAccount`; the account's `HostComputers` is its back link. `-PassThru` returns the computer |
 | `Set-ADDomain` | `AllowedDNSSuffixes` in `msDS-AllowedDNSSuffixes`, `LastLogonReplicationInterval` in `msDS-LogonTimeSyncInterval` as whole days, `ManagedBy` in `managedBy` and `PublicKeyRequiredPasswordRolling` in `msDS-ExpirePasswordsOnSmartCardOnlyAccounts`, of the domain root, then the `-Remove`, `-Add`, `-Replace` and `-Clear` tables; with `-Instance`, those four properties changed since `Get-ADDomain` read it |
-| `Set-ADForest` | `uPNSuffixes` and `msDS-SPNSuffixes` of the partitions container, each from a table of `Add`, `Remove` and `Replace`, or `$null` to clear |
-| `Set-ADDomainMode` | `msDS-Behavior-Version` of the domain root, then of the domain's cross-reference in the partitions container |
-| `Set-ADForestMode` | `msDS-Behavior-Version` of the partitions container |
+| `Set-ADForest` | `uPNSuffixes` and `msDS-SPNSuffixes` of the partitions container: the whole list that a table of `Add`, `Remove` and `Replace` leaves, or none for `$null`, in one replace, checked and written as `samba-tool domain trust namespaces` does |
+| `Set-ADDomainMode` | `nTMixedDomain` 0 when the domain still runs in mixed mode, then `msDS-Behavior-Version` of the domain root, then of the domain's cross-reference in the partitions container, checked and written as `samba-tool domain level raise --domain-level` does |
+| `Set-ADForestMode` | `msDS-Behavior-Version` of the partitions container, checked as `samba-tool domain level raise --forest-level` does |
 | `Add-ADDomainControllerPasswordReplicationPolicy`, `Remove-ADDomainControllerPasswordReplicationPolicy` | Only the principals that change, in one write of `msDS-RevealOnDemandGroup` (`-AllowedList`) or `msDS-NeverRevealGroup` (`-DeniedList`) of the read-only controller's computer account |
 
 The rules of these cmdlets:
 
+- The domain-wide settings that samba-tool can change follow samba-tool, the
+  tool Samba supports for them: `Set-ADDefaultDomainPasswordPolicy` follows
+  `samba-tool domain passwordsettings set`, `Set-ADForest` follows
+  `samba-tool domain trust namespaces`, and `Set-ADDomainMode` and
+  `Set-ADForestMode` follow `samba-tool domain level raise`. Each refuses,
+  before anything is written, what samba-tool refuses, so that a value
+  samba-tool would not write never reaches the controller, whatever the
+  controller would make of it. They do not run samba-tool:
+  they write through Web Services like every other cmdlet, so they work
+  wherever the module does, Windows included, and need nothing of Samba on
+  the machine that runs them. The checks were read from the samba-tool of
+  Samba 4.22.
+- `Set-ADDomain` writes as before: no samba-tool command changes
+  `msDS-AllowedDNSSuffixes`, `msDS-LogonTimeSyncInterval`, `managedBy` or
+  `msDS-ExpirePasswordsOnSmartCardOnlyAccounts`, so it has no samba-tool
+  checks to follow.
+- `Set-ADDefaultDomainPasswordPolicy` refuses with an `ArgumentException`, as
+  `samba-tool domain passwordsettings set` does, a `PasswordHistoryCount`
+  outside 0 to 24, a `MinPasswordLength` outside 0 to 14, a `MinPasswordAge`
+  outside 0 to 998 days, a `MaxPasswordAge` outside 0 to 999 days, a
+  `LockoutDuration` or `LockoutObservationWindow` outside 0 to 99999 minutes,
+  and a `MaxPasswordAge`, unless it is 0 (never), not greater than the
+  `MinPasswordAge`, either taken from the domain when not given:
+  `MaxPasswordAge (5.00:00:00) must be greater than MinPasswordAge
+  (5.00:00:00), as samba-tool domain passwordsettings set requires.`
+  `LockoutThreshold` has no bound there. No setting can be cleared, since
+  samba-tool only gives a setting of the domain a value: `ComplexityEnabled`
+  or `ReversibleEncryptionEnabled` given as `$null` is an `ArgumentException`,
+  `ComplexityEnabled cannot be cleared: ...`, and PowerShell itself refuses
+  `$null` for the other settings, whose parameters are numbers and periods. Unlike samba-tool, periods keep
+  their precision rather than whole days or minutes.
 - A password policy's periods are written as negative counts of 100
   nanoseconds. `-MaxPasswordAge 0` means that passwords never expire, the
-  largest negative value, and reads back as `00:00:00`.
+  largest negative value, and reads back as `00:00:00`. On the domain,
+  `-LockoutDuration 0` and `-LockoutObservationWindow 0` are written as that
+  value too, as samba-tool writes them, and read back as `00:00:00`.
   `ComplexityEnabled` and `ReversibleEncryptionEnabled` read back as Booleans.
 - A precedence that another password settings object holds stops
   `New-ADFineGrainedPasswordPolicy` and `Set-ADFineGrainedPasswordPolicy`
@@ -287,20 +320,49 @@ The rules of these cmdlets:
 - `Set-ADDomain -LastLogonReplicationInterval` under one day is an
   `ArgumentException`, and so is a property of `-Instance` other than the four
   that `Set-ADDomain` writes.
-- `Set-ADDomainMode` stops with an `ADException` before anything is written
-  when the level is below the forest's, `The domain functional level cannot be
-  lower than the forest functional level, <level>.`, or when a controller of
-  the domain runs at a lower level, as its NTDS Settings object gives it.
-  `Set-ADForestMode` stops when the level is above that of a domain of the
-  forest, or when a controller of the forest runs at a lower level.
-  `UnknownDomain` and `UnknownForest` are `ArgumentException`s. A level equal
-  to the current one writes nothing. A lower level that passes these checks is
-  sent: a Windows controller decides which lowerings it accepts, while
-  `samba-tool domain level raise` refuses any.
-- The functional level writes follow `samba-tool domain level raise`: a Samba
-  controller does not copy the domain's level to its cross-reference, so the
-  cmdlet writes both. A refusal of the second write as unwilling to perform,
-  which a controller that keeps it itself would give, is let be.
+- `Set-ADForest` refuses, as `samba-tool domain trust namespaces` does, a
+  suffix that begins with `*.` and a suffix both added and removed, with an
+  `ArgumentException`, and a suffix added that the forest has already or
+  removed that it does not have, the case aside, with an `ADException`:
+  `The suffix 'example.test' cannot be removed from UPNSuffixes: the forest
+  does not have it.` A `Replace` list that names a suffix twice is an
+  `ArgumentException`. The changes are applied in the order `Remove`, `Add`,
+  `Replace` to the list the partitions container holds, and the list they
+  leave is written in one replace, as samba-tool writes it. As samba-tool, the
+  cmdlet changes the suffixes only through a controller of the forest root
+  domain: given another, it stops with an `ADException`. The suffixes kept are
+  written back as samba-adws returned them, so one that its encoding changes,
+  such as a suffix that reads `TRUE` or `1.50`, would be written back changed
+  (see [Server facts](architecture.md#server-facts-that-constrain-the-module)).
+- `Set-ADDomainMode` and `Set-ADForestMode` follow `samba-tool domain level
+  raise`, and stop before anything is written:
+  - with an `ArgumentException` on a level that samba-tool does not set, `The
+    functional level Windows2025Domain cannot be set: samba-tool domain level
+    raise sets only the levels of Windows Server 2003 to 2016.`: neither
+    Windows 2000, nor the 2003 interim level, nor Windows Server 2025;
+    `UnknownDomain` and `UnknownForest` are `ArgumentException`s too;
+  - with an `ADException` while the current state is one samba-tool refuses
+    to start from: a forest above its domain, a domain above a controller, or
+    a domain without exactly one cross-reference in the partitions container;
+  - with an `ADException` on a level that is not above the current one, `The
+    domain functional level can only be raised: Windows2016Domain is not
+    above the current level, Windows2016Domain.`: a level is never lowered,
+    nor set again, except that a domain still in mixed mode may be set to
+    its own level, which takes it out of mixed mode. There samba-tool would
+    also accept a lower level; the module refuses it, so that no level is
+    ever lowered;
+  - with an `ADException` on a level above that of a domain controller of the
+    forest, as its NTDS Settings object gives it, or, for the forest, above
+    that of the controller's own domain, as its domain root gives it, as
+    samba-tool checks it. As before, the forest is also kept at most at the
+    level of every other domain of the forest, as its cross-reference gives
+    it, which samba-tool does not look at.
+- The functional level writes follow `samba-tool domain level raise`: a
+  domain in mixed mode first gets `nTMixedDomain` 0 on its root and on its
+  cross-reference; then a Samba controller does not copy the domain's level
+  to its cross-reference, so the cmdlet writes both. A refusal of a
+  cross-reference write as unwilling to perform, which a controller that
+  keeps it itself would give, is let be.
 - The Windows `Set-ADDomainMode` is sent to the PDC emulator and
   `Set-ADForestMode` to the schema master. Here, both go to the controller
   that `-Server` names.
@@ -321,7 +383,10 @@ What these cmdlets do not do yet:
   controller: the lab has none. They are checked against a writable one only.
 - `Set-ADDomain`, `Set-ADForest`, `Set-ADDefaultDomainPasswordPolicy`,
   `Set-ADDomainMode` and `Set-ADForestMode` are checked with `-WhatIf` and
-  with their refusals only, since the lab's domain must not change.
+  with their refusals only, since the lab's domain must not change. The lab
+  runs every level at Windows Server 2016, the highest samba-tool sets, so the
+  refusal of a level above a controller or a domain, and the mixed-mode
+  path, follow from the code only.
 - A read whose `-Properties` names `msDS-ManagedPassword` fails as a whole
   when the caller is not allowed to retrieve that password: Samba refuses the
   search instead of leaving the attribute out.

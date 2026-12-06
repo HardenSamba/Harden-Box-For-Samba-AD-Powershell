@@ -114,15 +114,23 @@ a read, so that the script stays read-only whatever is implemented later.
 The writes of wave W3 that would change the domain are checked there without
 writing: `Set-ADDomain`, `Set-ADForest` and `Set-ADDefaultDomainPasswordPolicy`
 with `-WhatIf`, then read again to see nothing changed, and with an unknown
-identity or a value refused; `Set-ADDomainMode` and `Set-ADForestMode` with
-the refusals that stop them before anything is written (a domain level below
-the forest's, a level above what the controllers run at, a forest level above
-the domains', `UnknownDomain` and `UnknownForest`), each with `-WhatIf` as
-well, and the levels read again. On a writable controller, each password
+identity or a value refused; the checks they take from samba-tool, each a
+refusal before anything is written and with `-WhatIf` as well: for the
+password policy, a value just below and just above each bounded setting, a
+minimum age not below the maximum, given or the domain's, and a flag given as
+`$null`; for the suffixes, one that
+begins with `*.`, one both added and removed, one removed that the forest
+does not have, and one given twice; for `Set-ADDomainMode` and
+`Set-ADForestMode`, the current level and a lower one when the lab has one,
+levels samba-tool does not set (Windows 2000, the 2003 interim level and
+Windows Server 2025 for the forest; Windows 2000, the interim level and
+Windows Server 2025 for the domain), `UnknownDomain` and `UnknownForest`, and a level above what the
+controllers or the domains run at when the lab's levels leave one to try;
+then the levels read again. On a writable controller, each password
 replication policy cmdlet must write one non-terminating error and return
 nothing. `New-ADServiceAccount -CreateDelegatedServiceAccount` must raise
 `ADNotSupportedException`. A run against a lab controller running Samba AD
-4.22 and samba-adws 1.0.5 reported 89 of 89 checks passed.
+4.22 and samba-adws 1.0.5 reported 115 of 115 checks passed.
 
 `-IdleSeconds` adds two checks after a pause that long, which must be longer
 than the server keeps an idle session: `-IdleSeconds 310` for samba-adws 1.0.4,

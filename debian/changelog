@@ -22,6 +22,12 @@ samba-powershell (0.3.0-1) unstable; urgency=medium
     itself when samba-adws has ended it for idleness: a read the ended
     session could not answer is sent once more on a new connection, and a
     write on a connection idle for more than 5 seconds goes on a new one.
+  * Check the default password policy, the forest's UPN and SPN suffixes
+    and the functional levels as samba-tool's "domain passwordsettings
+    set", "domain trust namespaces" and "domain level raise" check them,
+    before anything is written: a functional level is never lowered, and a
+    lockout duration or observation window of zero means never. They still
+    write through Web Services, so they work from Windows too.
 
  -- CaracalC <martin.ptit@gmail.com>  Thu, 03 Dec 2026 23:00:00 +0100
 
