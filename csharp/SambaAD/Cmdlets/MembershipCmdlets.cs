@@ -188,7 +188,7 @@ public sealed partial class SearchADAccountCommand
             throw new ArgumentException("-UsersOnly and -ComputersOnly cannot be used together.");
         }
         bool bound(string name) => MyInvocation.BoundParameters.ContainsKey(name);
-        long now = DateTime.UtcNow.ToFileTimeUtc();
+        long now = System.DateTime.UtcNow.ToFileTimeUtc();
         string kind = UsersOnly ? "(!(objectClass=computer))" : ComputersOnly ? "(objectClass=computer)" : "";
         Func<ADEntity, bool> keep = _ => true;
         string state;
@@ -198,13 +198,13 @@ public sealed partial class SearchADAccountCommand
                 state = $"(&(accountExpires>=1)(accountExpires<={now}))";
                 break;
             case "AccountExpiring":
-                long until = bound("DateTime") ? DateTime.ToUniversalTime().ToFileTimeUtc()
-                    : DateTime.UtcNow.Add(bound("TimeSpan") ? TimeSpan : ExpiringWindow).ToFileTimeUtc();
+                long until = DateTime is System.DateTime expiring ? expiring.ToUniversalTime().ToFileTimeUtc()
+                    : System.DateTime.UtcNow.Add(bound("TimeSpan") ? TimeSpan : ExpiringWindow).ToFileTimeUtc();
                 state = $"(&(accountExpires>={now})(accountExpires<={until}))";
                 break;
             case "AccountInactive":
-                long since = bound("DateTime") ? DateTime.ToUniversalTime().ToFileTimeUtc()
-                    : DateTime.UtcNow.Subtract(bound("TimeSpan") ? TimeSpan : InactiveWindow).ToFileTimeUtc();
+                long since = DateTime is System.DateTime inactive ? inactive.ToUniversalTime().ToFileTimeUtc()
+                    : System.DateTime.UtcNow.Subtract(bound("TimeSpan") ? TimeSpan : InactiveWindow).ToFileTimeUtc();
                 state = $"(|(lastLogonTimestamp<={since})(!(lastLogonTimestamp=*)))";
                 break;
             case "LockedOut":

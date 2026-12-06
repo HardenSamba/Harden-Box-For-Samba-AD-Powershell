@@ -45,6 +45,14 @@ PARTIAL = {
     "Get-ADPrincipalGroupMembership", "Get-ADAccountAuthorizationGroup", "Get-ADFineGrainedPasswordPolicySubject",
     "Get-ADDefaultDomainPasswordPolicy", "Get-ADUserResultantPasswordPolicy", "Get-ADComputerServiceAccount",
     "Search-ADAccount",
+    # Wave 2: the core writes.
+    "New-ADUser", "Set-ADUser", "Remove-ADUser", "New-ADGroup", "Set-ADGroup", "Remove-ADGroup",
+    "New-ADComputer", "Set-ADComputer", "Remove-ADComputer", "New-ADOrganizationalUnit",
+    "Set-ADOrganizationalUnit", "Remove-ADOrganizationalUnit", "New-ADObject", "Set-ADObject", "Remove-ADObject",
+    "Rename-ADObject", "Move-ADObject", "Add-ADGroupMember", "Remove-ADGroupMember",
+    "Add-ADPrincipalGroupMembership", "Remove-ADPrincipalGroupMembership", "Enable-ADAccount",
+    "Disable-ADAccount", "Unlock-ADAccount", "Set-ADAccountPassword", "Set-ADAccountExpiration",
+    "Clear-ADAccountExpiration", "Set-ADAccountControl",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.
@@ -97,15 +105,17 @@ PARENTS = {
 }
 
 SYSTEM_TYPES = {
-    "String": "string", "SwitchParameter": "SwitchParameter", "Int32": "int", "Boolean": "bool",
-    "Hashtable": "System.Collections.Hashtable", "TimeSpan": "TimeSpan", "DateTime": "DateTime",
+    "String": "string", "SwitchParameter": "SwitchParameter", "Int32": "int", "Boolean": "bool?",
+    "Hashtable": "System.Collections.Hashtable", "TimeSpan": "TimeSpan", "DateTime": "DateTime?",
     "Object": "object", "SecureString": "System.Security.SecureString", "PSCredential": "PSCredential",
     "X509Certificate": "System.Security.Cryptography.X509Certificates.X509Certificate",
     "Int64": "long", "UInt32": "uint", "Guid": "Guid",
 }
 
 # Parameters the Windows module types as nullable, so that unset differs from
-# a value: the result limits and the Boolean settings of New- and Set-.
+# a value and $null binds: the result limits, and every Boolean and DateTime
+# setting (Nullable[bool], Nullable[DateTime] in the Windows module), so that
+# "-AccountExpirationDate $null" clears as it does on Windows.
 NULLABLE_INT = {"ResultSetSize"}
 
 

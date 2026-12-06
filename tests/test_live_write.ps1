@@ -1,0 +1,266 @@
+# The write cmdlets against a real Samba domain controller through its
+# Active Directory Web Services, with a Kerberos ticket of an account that may
+# create objects. Every write happens under OU=SambaAD-Test, which the test
+# creates unprotected at the top of the domain and removes with everything
+# under it at the end, whatever happened. It refuses to run if that OU is
+# already there. tests/README.md says how to run it.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string]$Server,
+
+    # A pause longer than the server keeps an idle session, after which the
+    # module must reconnect by itself: 310 for samba-adws 1.0.4 and later at
+    # their default, which end a session after 5 minutes. 0, the default, skips that check.
+    [int]$IdleSeconds = 0,
+
+    [string]$ModulePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/module/SambaAD/SambaAD.psd1')
+)
+
+$ErrorActionPreference = 'Stop'
+$script:failures = [System.Collections.Generic.List[string]]::new()
+$script:checks = 0
+
+function Assert-Live {
+    param([string]$Name, $Condition, [string]$Detail = '')
+    $script:checks++
+    if ($Condition -isnot [bool] -or -not $Condition) {
+        $script:failures.Add("$Name $Detail")
+    }
+}
+
+# Runs a command that must fail and checks the exception type it stops with.
+function Assert-Refused {
+    param([string]$Name, [scriptblock]$Command, [string]$ExceptionType, [string]$Text = '')
+    $record = $null
+    try { & $Command | Out-Null } catch { $record = $_ }
+    Assert-Live $Name ($null -ne $record -and $record.Exception.GetType().Name -eq $ExceptionType -and "$record" -like "*$Text*") "got: $($record.Exception.GetType().Name) $record"
+}
+
+# A password the domain policy accepts, made for this run.
+function New-TestPassword {
+    ConvertTo-SecureString ('Sa1!' + [guid]::NewGuid().ToString('N').Substring(0, 16) + 'x#Z') -AsPlainText -Force
+}
+
+Import-Module $ModulePath -Force
+Remove-Item Env:SAMBA_AD_SERVER -ErrorAction Ignore
+$PSDefaultParameterValues['*-AD*:Server'] = $Server
+
+$domain = (Get-ADRootDSE).defaultNamingContext
+$find = { Get-ADOrganizationalUnit -LDAPFilter '(ou=SambaAD-Test)' -SearchBase $domain -SearchScope OneLevel }
+if (& $find) {
+    throw "OU=SambaAD-Test already exists under $domain; remove it before running this test."
+}
+
+try {
+    # Organizational units, and the test OU itself, left unprotected so that
+    # its parent, the domain, is not touched.
+    $ou = New-ADOrganizationalUnit -Name SambaAD-Test -Path $domain -ProtectedFromAccidentalDeletion $false -Description 'SambaAD write tests' -PassThru
+    $base = $ou.DistinguishedName
+    Assert-Live 'New-ADOrganizationalUnit PassThru' ($ou -is [SambaAD.Management.ADOrganizationalUnit] -and $base -eq "OU=SambaAD-Test,$domain")
+    Assert-Live 'OU not protected when asked' ((Get-ADOrganizationalUnit $base -Properties ProtectedFromAccidentalDeletion).ProtectedFromAccidentalDeletion -eq $false)
+    New-ADOrganizationalUnit -Name Sub -Path $base -StreetAddress '1 Test Street' -City Testville
+    $sub = "OU=Sub,$base"
+    $read = Get-ADOrganizationalUnit $sub -Properties ProtectedFromAccidentalDeletion, street
+    Assert-Live 'OU protected by default' ($read.ProtectedFromAccidentalDeletion -eq $true)
+    Assert-Live 'OU StreetAddress is street' ($read.street -eq '1 Test Street' -and $read.City -eq 'Testville')
+    $descriptor = [SambaAD.Data.SecurityDescriptor]::Parse((Get-ADObject $base -Properties nTSecurityDescriptor).nTSecurityDescriptor)
+    Assert-Live 'parent of a protected OU denies child deletion' ($descriptor.DeniesChildDeletion -eq $true)
+    Assert-Refused 'protected OU cannot be removed' { Remove-ADOrganizationalUnit $sub -Confirm:$false } 'ADAccessDeniedException' 'Access is denied'
+    Set-ADOrganizationalUnit $sub -ProtectedFromAccidentalDeletion $false -Clear l
+    $read = Get-ADOrganizationalUnit $sub -Properties ProtectedFromAccidentalDeletion
+    Assert-Live 'Set-ADOrganizationalUnit unprotects and clears' ($read.ProtectedFromAccidentalDeletion -eq $false -and $null -eq $read.City)
+    New-ADOrganizationalUnit -Name 'WhatIf' -Path $base -WhatIf
+    Assert-Live 'New -WhatIf writes nothing' (@(Get-ADOrganizationalUnit -LDAPFilter '(ou=WhatIf)' -SearchBase $base).Count -eq 0)
+
+    # Users: creation, attributes, passwords and account control.
+    $user = New-ADUser -Name 'Test, User' -SamAccountName sadtest-user -Path $base -GivenName Test -Surname User -Description 'first' -OfficePhone '+33 1 00' -PassThru
+    Assert-Live 'New-ADUser escapes the RDN' ($user.DistinguishedName -eq "CN=Test\, User,$base")
+    $read = Get-ADUser sadtest-user -Properties userAccountControl, telephoneNumber, description
+    Assert-Live 'New-ADUser disabled, 514' ($read.Enabled -eq $false -and $read.userAccountControl -eq 514)
+    Assert-Live 'New-ADUser attributes' ($read.telephoneNumber -eq '+33 1 00' -and $read.description -eq 'first' -and $read.Surname -eq 'User')
+    Assert-Refused 'New-ADUser name taken' { New-ADUser -Name 'Other' -SamAccountName sadtest-user -Path $base } 'ADIdentityAlreadyExistsException' 'already exists'
+
+    if ($IdleSeconds -gt 0) {
+        # Writes after a pause longer than the server keeps an idle session,
+        # on the search, resource and factory endpoints.
+        Start-Sleep -Seconds $IdleSeconds
+        Set-ADUser sadtest-user -Description 'after a pause'
+        New-ADOrganizationalUnit -Name AfterPause -Path $base -ProtectedFromAccidentalDeletion $false
+        Assert-Live "writes after $IdleSeconds seconds idle" ((Get-ADUser sadtest-user -Properties description).description -eq 'after a pause' -and
+            @(Get-ADOrganizationalUnit -LDAPFilter '(ou=AfterPause)' -SearchBase $base).Count -eq 1)
+    }
+
+    Set-ADUser sadtest-user -Title Tester -Description $null -Add @{ otherTelephone = '1', '2' } -Replace @{ info = 'notes' }
+    $read = Get-ADUser sadtest-user -Properties title, description, otherTelephone, info
+    Assert-Live 'Set-ADUser named and tables' ($read.title -eq 'Tester' -and $null -eq $read.description -and @($read.otherTelephone).Count -eq 2 -and $read.info -eq 'notes')
+    Set-ADUser sadtest-user -Remove @{ otherTelephone = '1' } -Clear info
+    $read = Get-ADUser sadtest-user -Properties otherTelephone, info
+    Assert-Live 'Set-ADUser -Remove and -Clear' ("$($read.otherTelephone)" -eq '2' -and $null -eq $read.info)
+    Set-ADUser sadtest-user -Remove @{ otherTelephone = '2' } -Add @{ otherTelephone = '3' }
+    Assert-Live 'one attribute removed and added in one write' ("$((Get-ADUser sadtest-user -Properties otherTelephone).otherTelephone)" -eq '3')
+    Assert-Refused 'removing a value not held' { Set-ADUser sadtest-user -Remove @{ otherTelephone = '9' } -Add @{ otherTelephone = '4' } } 'ADException' 'does not exist'
+    Assert-Live 'refused change left nothing behind' ("$((Get-ADUser sadtest-user -Properties otherTelephone).otherTelephone)" -eq '3')
+    Assert-Refused 'unknown attribute' { Set-ADUser sadtest-user -Replace @{ noSuchAttributeHere = 'x' } } 'ArgumentException' 'noSuchAttributeHere'
+    $instance = Get-ADUser sadtest-user -Properties AccountExpirationDate
+    $instance.AccountExpirationDate = '2031-01-31'
+    Set-ADUser -Instance $instance
+    Assert-Live '-Instance converts a date given as text' ((Get-ADUser sadtest-user -Properties AccountExpirationDate).AccountExpirationDate -eq [datetime]'2031-01-31')
+    Clear-ADAccountExpiration sadtest-user
+    New-ADUser -Name 'Blank Office' -SamAccountName sadtest-blank -Path $base -Office ''
+    Assert-Live 'an empty string is no value' ($null -eq (Get-ADUser sadtest-blank -Properties physicalDeliveryOfficeName).physicalDeliveryOfficeName)
+    $instance = Get-ADUser sadtest-user -Properties Title, Department
+    $instance.Title = 'From instance'
+    $instance.Department = 'QA'
+    Set-ADUser -Instance $instance
+    $read = Get-ADUser sadtest-user -Properties title, department
+    Assert-Live 'Set-ADUser -Instance writes the changes' ($read.title -eq 'From instance' -and $read.department -eq 'QA')
+    Set-ADUser sadtest-user -Manager $user -WhatIf
+    Assert-Live 'Set -WhatIf writes nothing' ($null -eq (Get-ADUser sadtest-user -Properties manager).manager)
+
+    Set-ADAccountPassword sadtest-user -Reset -NewPassword (New-TestPassword)
+    Enable-ADAccount sadtest-user
+    Assert-Live 'Enable-ADAccount' ((Get-ADUser sadtest-user).Enabled -eq $true)
+    Disable-ADAccount sadtest-user
+    Assert-Live 'Disable-ADAccount' ((Get-ADUser sadtest-user).Enabled -eq $false)
+    Assert-Refused 'weak password refused' { Set-ADAccountPassword sadtest-user -Reset -NewPassword (ConvertTo-SecureString 'a' -AsPlainText -Force) } 'ADPasswordComplexityException' 'complexity'
+    # samba-adws 1.0.2 cannot change a password with the current one: Samba
+    # wants the client's address, which its local connection does not carry.
+    $record = $null
+    try { Set-ADAccountPassword sadtest-user -OldPassword (New-TestPassword) -NewPassword (New-TestPassword) } catch { $record = $_ }
+    if ("$record" -like '*remote address*') {
+        Write-Warning 'samba-adws refuses ChangePassword (no remote address for the LDAP client); wrong-password check skipped.'
+    } else {
+        Assert-Live 'wrong current password refused' ($record.Exception.GetType().Name -eq 'ADInvalidPasswordException') "got: $($record.Exception.GetType().Name) $record"
+    }
+
+    $account = Set-ADAccountControl sadtest-user -PasswordNeverExpires $true -CannotChangePassword $true -PassThru
+    $read = Get-ADUser sadtest-user -Properties PasswordNeverExpires, CannotChangePassword
+    Assert-Live 'Set-ADAccountControl bits and descriptor' ($read.PasswordNeverExpires -eq $true -and $read.CannotChangePassword -eq $true -and $account -is [SambaAD.Management.ADAccount])
+    Set-ADAccountControl sadtest-user -PasswordNeverExpires $false -CannotChangePassword $false
+    $read = Get-ADUser sadtest-user -Properties PasswordNeverExpires, CannotChangePassword
+    Assert-Live 'Set-ADAccountControl back' ($read.PasswordNeverExpires -eq $false -and $read.CannotChangePassword -eq $false)
+
+    $expires = (Get-Date).Date.AddDays(30)
+    Set-ADAccountExpiration sadtest-user -DateTime $expires
+    Assert-Live 'Set-ADAccountExpiration' ((Get-ADUser sadtest-user -Properties AccountExpirationDate).AccountExpirationDate -eq $expires)
+    Clear-ADAccountExpiration sadtest-user
+    Assert-Live 'Clear-ADAccountExpiration' ($null -eq (Get-ADUser sadtest-user -Properties AccountExpirationDate).AccountExpirationDate)
+    Unlock-ADAccount sadtest-user
+    Assert-Live 'Unlock-ADAccount' ((Get-ADUser sadtest-user -Properties LockedOut).LockedOut -eq $false)
+
+    New-ADUser -Name 'Enabled User' -SamAccountName sadtest-enabled -Path $base -AccountPassword (New-TestPassword) -Enabled $true -ChangePasswordAtLogon $true
+    $read = Get-ADUser sadtest-enabled -Properties pwdLastSet
+    Assert-Live 'New-ADUser with password enabled, must change' ($read.Enabled -eq $true -and $read.pwdLastSet -eq 0)
+    Assert-Refused 'PasswordNeverExpires on an account that must change' { Set-ADAccountControl sadtest-enabled -PasswordNeverExpires $true } 'ArgumentException' 'ChangePasswordAtLogon'
+    Assert-Refused 'New-ADUser cannot enable without password' { New-ADUser -Name 'No Password' -SamAccountName sadtest-nopwd -Path $base -Enabled $true } 'ADPasswordComplexityException'
+    Assert-Live 'the account without password stays, disabled' ((Get-ADUser sadtest-nopwd).Enabled -eq $false)
+    $template = Get-ADUser sadtest-user -Properties Department, Title
+    New-ADUser -Name 'From Template' -SamAccountName sadtest-template -Path $base -Instance $template -Title 'Own title'
+    $read = Get-ADUser sadtest-template -Properties department, title
+    Assert-Live 'New-ADUser -Instance copies, parameters win' ($read.department -eq 'QA' -and $read.title -eq 'Own title')
+
+    # Computers.
+    $computer = New-ADComputer -Name sadtest-pc -Path $base -DNSHostName 'sadtest-pc.example.invalid' -PassThru
+    $read = Get-ADComputer sadtest-pc -Properties userAccountControl, pwdLastSet
+    Assert-Live 'New-ADComputer enabled, 4096, password set' ($read.Enabled -eq $true -and $read.userAccountControl -eq 4096 -and $read.SamAccountName -eq 'sadtest-pc$' -and $read.pwdLastSet -gt 0)
+    Set-ADComputer sadtest-pc -Location 'Rack 1' -ServicePrincipalNames @{ Add = 'HOST/sadtest-pc.example.invalid' }
+    $read = Get-ADComputer sadtest-pc -Properties location, servicePrincipalName
+    Assert-Live 'Set-ADComputer' ($read.location -eq 'Rack 1' -and @($read.servicePrincipalName) -contains 'HOST/sadtest-pc.example.invalid')
+    Assert-Refused 'an empty SPN removal is refused' { Set-ADComputer sadtest-pc -ServicePrincipalNames @{ Remove = @() } } 'ArgumentException'
+    Assert-Live 'SPNs kept' (@((Get-ADComputer sadtest-pc -Properties servicePrincipalName).servicePrincipalName) -contains 'HOST/sadtest-pc.example.invalid')
+    $instance = Get-ADComputer sadtest-pc -Properties ServicePrincipalNames
+    $instance.ServicePrincipalNames.Add('HTTP/sadtest-pc.example.invalid')
+    Set-ADComputer -Instance $instance
+    Assert-Live '-Instance sees a list edited in place' (@((Get-ADComputer sadtest-pc -Properties servicePrincipalName).servicePrincipalName) -contains 'HTTP/sadtest-pc.example.invalid')
+    $template = Get-ADComputer sadtest-pc -Properties Location
+    New-ADComputer -Instance $template -Name sadtest-pc2 -Path $base
+    $read = Get-ADComputer sadtest-pc2 -Properties location
+    Assert-Live 'New-ADComputer -Instance takes its own account name' ($read.SamAccountName -eq 'sadtest-pc2$' -and $read.location -eq 'Rack 1')
+    Remove-ADComputer sadtest-pc2 -Confirm:$false
+
+    # Groups and membership.
+    $group = New-ADGroup -Name sadtest-grp -GroupScope Global -Path $base -Description 'group' -PassThru
+    Assert-Live 'New-ADGroup security global, sAM = name' ($group.GroupCategory -eq 'Security' -and $group.GroupScope -eq 'Global' -and $group.SamAccountName -eq 'sadtest-grp')
+    Set-ADGroup sadtest-grp -GroupScope Universal
+    Set-ADGroup sadtest-grp -GroupCategory Distribution
+    $read = Get-ADGroup sadtest-grp
+    Assert-Live 'Set-ADGroup scope and category' ($read.GroupScope -eq 'Universal' -and $read.GroupCategory -eq 'Distribution')
+    Assert-Refused 'New-ADGroup name taken' { New-ADGroup -Name sadtest-grp -GroupScope Global -Path "OU=Sub,$base" } 'ADIdentityAlreadyExistsException'
+
+    Add-ADGroupMember sadtest-grp -Members sadtest-user, $computer
+    Add-ADGroupMember sadtest-grp -Members sadtest-user
+    Assert-Live 'Add-ADGroupMember, permissive' (@(Get-ADGroupMember sadtest-grp).Count -eq 2)
+    Assert-Refused 'Add-ADGroupMember strict' { Add-ADGroupMember sadtest-grp -Members sadtest-user -DisablePermissiveModify } 'ADException' 'already a member'
+    $record = $null
+    try { Add-ADGroupMember sadtest-grp -Members sadtest-user -DisablePermissiveModify } catch { $record = $_ }
+    Assert-Live 'server error id' ($record.FullyQualifiedErrorId -like 'ActiveDirectoryServer:1378,*') "got $($record.FullyQualifiedErrorId)"
+    Remove-ADGroupMember sadtest-grp -Members $computer -Confirm:$false
+    Remove-ADGroupMember sadtest-grp -Members $computer -Confirm:$false
+    Assert-Live 'Remove-ADGroupMember, permissive' (@(Get-ADGroupMember sadtest-grp).Count -eq 1)
+    Assert-Refused 'Remove-ADGroupMember strict' { Remove-ADGroupMember sadtest-grp -Members $computer -DisablePermissiveModify -Confirm:$false } 'ADException' 'not a member'
+    'sadtest-enabled', 'sadtest-template' | Add-ADPrincipalGroupMembership -MemberOf sadtest-grp
+    Assert-Live 'Add-ADPrincipalGroupMembership' (@(Get-ADGroupMember sadtest-grp).Count -eq 3)
+    Get-ADUser sadtest-enabled | Remove-ADPrincipalGroupMembership -MemberOf sadtest-grp -Confirm:$false
+    Assert-Live 'Remove-ADPrincipalGroupMembership' (@(Get-ADGroupMember sadtest-grp).Count -eq 2)
+    $memberDn = (Get-ADUser sadtest-template).DistinguishedName -replace ',', ', '
+    Set-ADGroup sadtest-grp -Remove @{ member = $memberDn } -Add @{ member = $computer.DistinguishedName }
+    $names = @(Get-ADGroupMember sadtest-grp).SamAccountName
+    Assert-Live 'member removed (DN spelled with spaces) and added in one call' ($names -contains 'sadtest-pc$' -and $names -notcontains 'sadtest-template')
+    Set-ADGroup sadtest-grp -Remove @{ member = $computer.DistinguishedName }
+    $passed = Add-ADGroupMember sadtest-grp -Members sadtest-enabled -PassThru
+    Assert-Live 'Add-ADGroupMember -PassThru' ($passed -is [SambaAD.Management.ADGroup])
+
+    # Generic objects, rename and move.
+    $contact = New-ADObject -Name 'Test Contact' -Type contact -Path $base -OtherAttributes @{ mail = 'contact@example.invalid' } -ProtectedFromAccidentalDeletion $true -PassThru
+    Assert-Live 'New-ADObject contact' ($contact.DistinguishedName -eq "CN=Test Contact,$base" -and (Get-ADObject $contact -Properties mail).mail -eq 'contact@example.invalid')
+    $renamed = Rename-ADObject $contact -NewName 'Contact + Renamed' -PassThru
+    Assert-Live 'Rename-ADObject' ($renamed.DistinguishedName -eq "CN=Contact \+ Renamed,$base")
+    Assert-Refused 'protected object cannot be moved' { Move-ADObject $renamed -TargetPath $sub } 'ADAccessDeniedException'
+    Assert-Refused 'an object is not found by its name' { Set-ADObject 'Contact + Renamed' -Description x } 'ADIdentityNotFoundException'
+    Assert-Refused 'a target path is not found by its name' { Move-ADObject $renamed -TargetPath Sub } 'ADIdentityNotFoundException'
+    Set-ADObject $renamed -ProtectedFromAccidentalDeletion $false -Description 'contact'
+    $moved = Move-ADObject $renamed -TargetPath $sub -PassThru
+    Assert-Live 'Move-ADObject' ($moved.DistinguishedName -eq "CN=Contact \+ Renamed,$sub" -and (Get-ADObject $moved -Properties description).description -eq 'contact')
+    Assert-Refused 'non-empty OU needs -Recursive' { Remove-ADOrganizationalUnit $sub -Confirm:$false } 'ADException' 'leaf'
+    $record = $null
+    try { Remove-ADOrganizationalUnit $sub -Confirm:$false } catch { $record = $_ }
+    Assert-Live 'non-leaf error id' ($record.FullyQualifiedErrorId -like 'ActiveDirectoryServer:8213,*') "got $($record.FullyQualifiedErrorId)"
+    Remove-ADObject $moved -Confirm:$false
+    Assert-Live 'Remove-ADObject' (@(Get-ADObject -LDAPFilter '(objectClass=contact)' -SearchBase $base).Count -eq 0)
+
+    # Removal.
+    Remove-ADUser sadtest-template -Confirm:$false
+    Remove-ADComputer sadtest-pc -Confirm:$false
+    Remove-ADGroup sadtest-grp -Confirm:$false
+    Remove-ADUser sadtest-user -WhatIf
+    Assert-Live 'Remove -WhatIf keeps the object' ($null -ne (Get-ADUser sadtest-user))
+    Assert-Refused 'removed user is gone' { Get-ADUser sadtest-template } 'ADIdentityNotFoundException'
+    New-ADUser -Name 'Protected' -SamAccountName sadtest-protected -Path $sub
+    Set-ADObject "CN=Protected,$sub" -ProtectedFromAccidentalDeletion $true
+    Remove-ADOrganizationalUnit $sub -Recursive -Confirm:$false
+    Assert-Live 'tree delete removes protected children' (@(Get-ADOrganizationalUnit -LDAPFilter '(ou=Sub)' -SearchBase $base).Count -eq 0)
+}
+catch {
+    $script:failures.Add("stopped: $($_.Exception.GetType().Name): $_ $($_.ScriptStackTrace)")
+}
+finally {
+    $left = & $find
+    if ($left) {
+        foreach ($object in Get-ADObject -LDAPFilter '(objectClass=*)' -SearchBase $left.DistinguishedName -Properties ProtectedFromAccidentalDeletion) {
+            if ($object.ProtectedFromAccidentalDeletion) {
+                Set-ADObject $object -ProtectedFromAccidentalDeletion $false
+            }
+        }
+        Remove-ADOrganizationalUnit $left -Recursive -Confirm:$false
+    }
+    if (& $find) {
+        $script:failures.Add('cleanup: OU=SambaAD-Test is still there')
+    }
+}
+
+if ($script:failures.Count -gt 0) {
+    $script:failures | ForEach-Object { Write-Host "FAIL $_" }
+    throw "$($script:failures.Count) of $($script:checks) live write checks failed."
+}
+"Live write tests passed: $($script:checks) checks."

@@ -10,6 +10,10 @@ public class ADException : Exception
     public int ErrorCode { get; }
     public string? ServerErrorMessage { get; }
 
+    // Whether the directory refused the operation with the Windows error in
+    // ErrorCode, which the error id then names, "ActiveDirectoryServer:<code>".
+    internal bool IsServerError { get; init; }
+
     public ADException(string message, int errorCode = 0, string? serverMessage = null, Exception? inner = null)
         : base(message, inner)
     {
@@ -22,6 +26,30 @@ public class ADException : Exception
 public sealed class ADIdentityNotFoundException : ADException
 {
     public ADIdentityNotFoundException(string message) : base(message, 8333) { }
+
+    public ADIdentityNotFoundException(string message, string? serverMessage, Exception? inner)
+        : base(message, 8333, serverMessage, inner) { }
+}
+
+// The object to create, or the name to give, is already taken.
+public sealed class ADIdentityAlreadyExistsException : ADException
+{
+    public ADIdentityAlreadyExistsException(string message, int errorCode, string? serverMessage, Exception? inner)
+        : base(message, errorCode, serverMessage, inner) { }
+}
+
+// The new password does not meet the domain's password policy.
+public sealed class ADPasswordComplexityException : ADException
+{
+    public ADPasswordComplexityException(string message, string? serverMessage, Exception? inner)
+        : base(message, 1325, serverMessage, inner) { }
+}
+
+// The current password given to change a password is not the account's.
+public sealed class ADInvalidPasswordException : ADException
+{
+    public ADInvalidPasswordException(string message, string? serverMessage, Exception? inner)
+        : base(message, 86, serverMessage, inner) { }
 }
 
 // More than one object answers to the identity given.
@@ -45,7 +73,13 @@ public sealed class ADServerDownException : ADException
 // The directory refused the operation for lack of rights.
 public sealed class ADAccessDeniedException : UnauthorizedAccessException
 {
-    public ADAccessDeniedException(string message, Exception? inner = null) : base(message, inner) { }
+    public string? ServerErrorMessage { get; }
+
+    public ADAccessDeniedException(string message, Exception? inner = null, string? serverMessage = null)
+        : base(message, inner)
+    {
+        ServerErrorMessage = serverMessage;
+    }
 }
 
 // The operation is part of the Windows module but cannot be carried out

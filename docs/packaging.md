@@ -244,10 +244,11 @@ The service principal asked for is `host/` followed by the name given to
 resolve in reverse. Use the DNS host name; `dns_canonicalize_hostname = false`
 with `rdns = false` makes the given name authoritative.
 
-What a cmdlet may read is decided by the server, not by the module. The
-samba-adws release tried here, `hb-sambadws` 1.3.40, runs requests as SYSTEM:
-reads ignore attribute access controls, so a user's ticket can read attributes
-the directory would refuse that user over LDAP
+What a cmdlet may read or write is decided by the server, not by the module.
+The samba-adws release tried here, 1.0.2, runs requests as the caller: Samba
+checks writes against the caller's token, but reads ignore attribute access
+controls, so a user's ticket can read attributes the directory would refuse
+that user over LDAP
 ([samba-adws#17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17)).
 
 ## Installing from the PowerShell Gallery
@@ -493,7 +494,8 @@ What has run outside CI: in a Debian 13 container the package builds, passes
 lintian and its offline tests, and the package, the standalone module and the
 gallery layout install, work and remove as root and as `nobody`;
 `tests/test_install.ps1` passes; and a run of `tests/test_live.ps1` against a lab controller running
-Samba AD and `hb-sambadws` 1.3.40 reported 66 of 66 checks passed.
+Samba AD and samba-adws 1.0.2 reported 66 of 66 checks passed, and one of
+`tests/test_live_write.ps1` 65 of 65.
 
 ## lintian
 

@@ -13,6 +13,11 @@ param(
     [Parameter(Mandatory)]
     [string]$ComputerName,
 
+    # A pause longer than the server keeps an idle session, after which the
+    # module must reconnect by itself: 310 for samba-adws 1.0.4 and later at
+    # their default, which end a session after 5 minutes. 0, the default, skips those checks.
+    [int]$IdleSeconds = 0,
+
     [string]$ModulePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/module/SambaAD/SambaAD.psd1')
 )
 
@@ -127,13 +132,34 @@ Assert-Live 'authorization groups' (@(Get-ADAccountAuthorizationGroup $SamAccoun
 Assert-Live 'search disabled accounts' ((Search-ADAccount -AccountDisabled -Server $Server | Where-Object Enabled) -eq $null)
 Assert-Live 'search users only' ((Search-ADAccount -AccountInactive -UsersOnly -Server $Server | Where-Object ObjectClass -eq 'computer') -eq $null)
 
+if ($IdleSeconds -gt 0) {
+    # Reads after a pause longer than the server keeps an idle session.
+    Start-Sleep -Seconds $IdleSeconds
+    Assert-Live "reads after $IdleSeconds seconds idle" ((Get-ADUser $SamAccountName -Server $Server).DistinguishedName -eq $dn -and
+        (Get-ADRootDSE -Server $Server).defaultNamingContext -eq $domain)
+    # A search whose first page the pipeline holds as long: the server ends
+    # the session, and the enumeration with it, so the next page must stop
+    # with the server's fault, not as a server that cannot be reached.
+    $first = $true
+    $held = @()
+    $record = $null
+    try {
+        Get-ADObject -LDAPFilter '(objectClass=*)' -ResultPageSize 2 -ResultSetSize 4 -Server $Server |
+            ForEach-Object { if ($first) { $first = $false; Start-Sleep -Seconds $IdleSeconds }; $held += $_ }
+    } catch { $record = $_ }
+    $got = if ($null -eq $record) { 'no error' } else { "$($record.Exception.GetType().Name): $record" }
+    Assert-Live "a search held $IdleSeconds seconds" ($null -ne $record -and $record.Exception.GetType().Name -eq 'ADException' -and
+        "$record" -like '*enumeration context*' -and $held.Count -eq 2) "got $($held.Count) objects, $got"
+}
+
 Assert-Refused 'missing domain' { Get-ADDomain 'nowhere.invalid' -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'missing group' { Get-ADGroupMember 'no-such-group' -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'missing name' { Get-ADUser 'nobody-here' -Server $Server } 'ADIdentityNotFoundException' "Cannot find an object with identity: 'nobody-here'"
 Assert-Refused 'missing DN' { Get-ADUser "CN=Nobody Here,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' } 'ADServerDownException' 'Unable to contact the server'
-Assert-Refused 'not yet implemented' { Set-ADUser $SamAccountName -Description 'x' -Server $Server } 'NotImplementedException' 'Set-ADUser'
+# A read: this script must never write, even once the cmdlet is implemented.
+Assert-Refused 'not yet implemented' { Get-ADClaimType -Filter * -Server $Server } 'NotImplementedException' 'Get-ADClaimType'
 Assert-Refused 'not possible on Samba' { Test-ADServiceAccount 'x' -Server $Server } 'ADNotSupportedException'
 $none = $null
 try { Get-ADUser $SamAccountName } catch { $none = $_ }
