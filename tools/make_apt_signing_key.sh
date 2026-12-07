@@ -7,6 +7,9 @@
 #
 #   sh tools/make_apt_signing_key.sh [tag]
 #
+# The tag defaults to v and the version in debian/changelog, the one the release
+# workflow checks the tag against.
+#
 # The environment only serves version tags and waits for the approval of whoever
 # ran this, so a writer of the repository can neither read the key from a workflow
 # of their own nor sign a release alone.
@@ -20,13 +23,17 @@ set -eu
 
 REPOSITORY=HardenSamba/Harden-Box-For-Samba-AD-Powershell
 ENVIRONMENT=release
-TAG=${1:-v0.2.0}
 IDENTITY='HardenSamba samba-powershell archive'
 
 fail() {
     echo "make_apt_signing_key: $*" >&2
     exit 1
 }
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+VERSION=$(sed -n '1s/^[^ ]* (\([^)-]*\)-[^)]*).*/\1/p' "$ROOT/debian/changelog")
+[ -n "$VERSION" ] || fail "no version in $ROOT/debian/changelog."
+TAG=${1:-v$VERSION}
 
 gh api "repos/$REPOSITORY/contents/.github/workflows/release.yml" >/dev/null 2>&1 \
     || fail "release.yml is not on the default branch of $REPOSITORY yet; merge it first."

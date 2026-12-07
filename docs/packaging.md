@@ -162,14 +162,10 @@ and has no conffile to register.
 
 ## Installing the package
 
-**Not published yet:** the archive goes live with the first release, which needs
-the owner's signing key. Until then use a package built by hand or
-`Install-SambaAD.ps1`.
-
-The archive is signed and served from the `gh-pages` branch of this repository,
-through GitHub Pages. With PowerShell's repository added as above, add it once
-and install; apt pulls in PowerShell and `libgssapi-krb5-2`, and `krb5-user` as
-a recommendation:
+The archive holds every release since 0.3.0. It is signed and served from the
+`gh-pages` branch of this repository, through GitHub Pages. With PowerShell's
+repository added as above, add it once and install; apt pulls in PowerShell and
+`libgssapi-krb5-2`, and `krb5-user` as a recommendation:
 
 ```bash
 curl -fsSL https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell/hardensamba-samba-powershell.gpg \
@@ -180,7 +176,10 @@ sudo apt update
 sudo apt install samba-powershell
 ```
 
-The suites are `bookworm` and `trixie`. To install a package built by hand
+The suites are `bookworm` and `trixie`. The archive is signed by the key
+`7BC6EBCAB158C158AFCE97D2EB2B7A8C386D7A61`, which
+`gpg --show-keys /usr/share/keyrings/hardensamba-samba-powershell.gpg` prints;
+the notes of each release give it too. To install a package built by hand
 instead, `sudo apt install ./dist/samba-powershell_*_all.deb` resolves the same
 dependencies.
 
@@ -253,8 +252,8 @@ that user over LDAP
 
 ## Installing from the PowerShell Gallery
 
-**Not published yet:** the module reaches the gallery with the first release made
-with the owner's gallery API key.
+Every release since 0.3.0 is on the
+[PowerShell Gallery](https://www.powershellgallery.com/packages/SambaAD):
 
 ```powershell
 Install-Module SambaAD
@@ -397,7 +396,7 @@ repository can neither read a key from a workflow of their own nor publish alone
 | Secret | What | How |
 |---|---|---|
 | `APT_SIGNING_KEY` | the private key that signs the archive; required | `sh tools/make_apt_signing_key.sh`, once the workflow is on the default branch, makes the environment and the key and starts the release |
-| `PSGALLERY_API_KEY` | an API key of a gallery account; without it the gallery is skipped with a notice | `gh secret set PSGALLERY_API_KEY --repo HardenSamba/Harden-Box-For-Samba-AD-Powershell --env release` |
+| `PSGALLERY_API_KEY` | an API key of a gallery account, with the scope "Push new packages and package versions" and a glob pattern that matches `SambaAD`; without it the gallery is skipped with a notice | `gh secret set PSGALLERY_API_KEY --repo HardenSamba/Harden-Box-For-Samba-AD-Powershell --env release` |
 
 The ecosystem's own archive is `hardensamba-apt`, whose pipeline has no origin
 yet and calls choosing one a decision for its owner. This archive uses the layout
@@ -407,7 +406,13 @@ nothing else. GitHub Pages serves a site only from a public repository on the
 organisation's plan, which is why this repository is public. Pages caps a site at
 1 GB and caches for ten minutes, so a new version can take that long to appear.
 
-No release has been made yet.
+The gallery answers `403` when the key is wrong or expired, or when its scope or
+glob pattern does not cover `SambaAD`. Once the secret is replaced,
+`gh run rerun <run> --failed --repo HardenSamba/Harden-Box-For-Samba-AD-Powershell`
+publishes again. Only the failed jobs run, so the archive is left as it is.
+
+The first release, 0.3.0, was tagged `v0.3.0` on 6 December 2026. The archive
+published it that day and the gallery on 7 December.
 
 ## What CI checks
 

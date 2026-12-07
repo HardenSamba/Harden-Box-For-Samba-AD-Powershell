@@ -97,7 +97,7 @@ What is in this repository today:
 | 24 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount` and the password replication policy; 45 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels and the password replication policy | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any run on Windows |
-| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module | A published package or gallery entry |
+| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; release 0.3.0, published in a signed APT archive and on the PowerShell Gallery | The package in the ecosystem's archive, `hardensamba-apt` |
 | A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
 | `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
 
@@ -221,12 +221,10 @@ them. Use one per system: the package, the standalone module or the gallery's.
 
 ### The package
 
-**Not published yet:** the archive goes live with the first release, which needs
-the owner's signing key. Until then use a package built by hand or
-`Install-SambaAD.ps1`.
-
-With PowerShell's repository added as [`docs/packaging.md`](docs/packaging.md)
-describes, add the signed archive once, then install:
+Since release 0.3.0 the package is published in a signed APT archive, for
+Debian 12 (bookworm) and 13 (trixie). With PowerShell's repository added as
+[`docs/packaging.md`](docs/packaging.md) describes, add the archive once, then
+install:
 
 ```bash
 curl -fsSL https://hardensamba.github.io/Harden-Box-For-Samba-AD-Powershell/hardensamba-samba-powershell.gpg \
@@ -236,6 +234,8 @@ echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-powershell.gpg] https
 sudo apt update
 sudo apt install samba-powershell
 ```
+
+The archive is signed by the key `7BC6EBCAB158C158AFCE97D2EB2B7A8C386D7A61`.
 
 The package, `samba-powershell` 0.3.0-1, is `Architecture: all`. It depends on
 `powershell (>= 7.4)` and `libgssapi-krb5-2`, and recommends `krb5-user`. It
@@ -250,8 +250,8 @@ purge samba-powershell` removes everything the package installed.
 
 ### The PowerShell Gallery
 
-**Not published yet:** the module reaches the gallery with the first release made
-with the owner's gallery API key.
+Since release 0.3.0 the module is on the
+[PowerShell Gallery](https://www.powershellgallery.com/packages/SambaAD):
 
 ```powershell
 Install-Module SambaAD
