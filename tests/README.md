@@ -147,10 +147,11 @@ settings of the NTDS Site Settings object and the transport refused in a
 filter; `Move-ADDirectoryServer` to a missing site, of a missing server, and of
 the controller to its own site, which must change nothing; and
 `Move-ADDirectoryServerOperationMasterRole` with the roles the controller
-holds, which must change nothing, with those it does not hold, which must
-raise `ADNotSupportedException`, and to a missing controller. No site, link,
+holds, which must change nothing, with and without `-Force`; with those it
+does not hold, which must raise `ADNotSupportedException` without `-Force`
+and seize nothing with `-Force -WhatIf`; and to a missing controller. No site, link,
 subnet, server or role of the domain is written. With wave W4, a run against
-Samba AD 4.22.11 and samba-adws 1.0.6 reported 146 of 146 checks passed.
+Samba AD 4.22.11 and samba-adws 1.0.6 reported 147 of 147 checks passed.
 
 `-IdleSeconds` adds two checks after a pause that long, which must be longer
 than the server keeps an idle session: `-IdleSeconds 310` for samba-adws 1.0.4,

@@ -306,8 +306,9 @@ Assert-Refused 'missing server moved' { Move-ADDirectoryServer 'SambaAD-Test-NoS
 $moved = $null
 try { Move-ADDirectoryServer $controller.Name -Site $controller.Site -Server $Server -WhatIf } catch { $moved = $_ }
 Assert-Live 'server already in the site is left alone' ($null -eq $moved -and (Get-ADDomainController -Server $Server).ServerObjectDN -eq $controller.ServerObjectDN) "got $moved"
-# The roles the controller holds are left as they are; one it does not hold
-# would be refused, since samba-adws cannot transfer it.
+# The roles the controller holds are left as they are, with -Force as well;
+# one it does not hold cannot be transferred, since samba-adws cannot send the
+# rootDSE operation, and -Force -WhatIf seizes nothing. No role is moved.
 $held = @($controller.OperationMasterRoles)
 if ($held.Count -gt 0) {
     $roleCall = $null
@@ -315,10 +316,16 @@ if ($held.Count -gt 0) {
     try { $passed = Move-ADDirectoryServerOperationMasterRole $controller.Name -OperationMasterRole $held -PassThru -Server $Server -WhatIf -Confirm:$false } catch { $roleCall = $_ }
     Assert-Live 'roles already held are left alone' ($null -eq $roleCall -and $passed.NTDSSettingsObjectDN -eq $controller.NTDSSettingsObjectDN -and
         (@((Get-ADDomainController -Server $Server).OperationMasterRoles) -join ',') -eq ($held -join ',')) "got $roleCall"
+    $roleCall = $null
+    try { Move-ADDirectoryServerOperationMasterRole $controller.Name -OperationMasterRole $held -Force -Server $Server -WhatIf -Confirm:$false } catch { $roleCall = $_ }
+    Assert-Live 'roles already held are left alone with -Force' ($null -eq $roleCall -and
+        (@((Get-ADDomainController -Server $Server).OperationMasterRoles) -join ',') -eq ($held -join ',')) "got $roleCall"
 }
 $notHeld = @([SambaAD.Management.ADOperationMasterRole].GetEnumValues() | Where-Object { $held -notcontains $_ })
 if ($notHeld.Count -gt 0) {
-    Assert-Refused 'role moves refused' { Move-ADDirectoryServerOperationMasterRole $controller.Name -OperationMasterRole $notHeld -Server $Server -WhatIf -Confirm:$false } 'ADNotSupportedException' 'samba-adws'
+    Assert-Refused 'role transfers refused' { Move-ADDirectoryServerOperationMasterRole $controller.Name -OperationMasterRole $notHeld -Server $Server -WhatIf -Confirm:$false } 'ADNotSupportedException' 'samba-adws'
+    Move-ADDirectoryServerOperationMasterRole $controller.Name -OperationMasterRole $notHeld -Force -Server $Server -WhatIf -Confirm:$false
+    Assert-Live 'role seizure -WhatIf seizes nothing' ((@((Get-ADDomainController -Server $Server).OperationMasterRoles) -join ',') -eq ($held -join ','))
 }
 Assert-Refused 'roles moved to a missing controller' { Move-ADDirectoryServerOperationMasterRole 'SambaAD-Test-NoSuchServer' -OperationMasterRole PDCEmulator -Server $Server -WhatIf -Confirm:$false } 'ADIdentityNotFoundException'
 

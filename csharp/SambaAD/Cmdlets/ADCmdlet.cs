@@ -115,6 +115,48 @@ public abstract partial class ADCmdlet : PSCmdlet
         }
     }
 
+    // Runs one directory exchange with the Web Services of another domain
+    // controller than -Server names, on the same LDAP port and with the same
+    // credential; the controller -Server names when the host is its own.
+    protected T DirectoryOn<T>(string host, Func<DirectoryClient, T> exchange)
+    {
+        if (host.TrimEnd('.').Equals(ControllerName.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return Directory(exchange);
+        }
+        var other = ServerName.Parse(host + ":" + ControllerName.LdapPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AdwsSession? session = null;
+        NetworkCredential? credential = CredentialParameter?.GetNetworkCredential();
+        try
+        {
+            session = AdwsSession.For(other, credential);
+            return exchange(new DirectoryClient(session));
+        }
+        catch (AdwsFaultException fault)
+        {
+            throw Translate(fault);
+        }
+        catch (Exception exception) when (exception is CommunicationException or TimeoutException)
+        {
+            if (session != null)
+            {
+                AdwsSession.Discard(session);
+            }
+            throw new ADServerDownException(
+                $"Unable to contact the server. This may be because this server does not exist, it is currently down, " +
+                $"or it does not have the Active Directory Web Services running: '{other.Host}'. ({Innermost(exception).Message})",
+                other.Host, exception);
+        }
+        finally
+        {
+            // A session opened with a credential is this call's own, not pooled.
+            if (credential != null)
+            {
+                session?.Dispose();
+            }
+        }
+    }
+
     private ADServerDownException ServerDown(Exception exception) =>
         new($"Unable to contact the server. This may be because this server does not exist, it is currently down, " +
             $"or it does not have the Active Directory Web Services running: '{ControllerName.Host}'. ({Innermost(exception).Message})",

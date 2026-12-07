@@ -425,7 +425,7 @@ What these cmdlets do not do yet:
 | `Remove-ADReplicationSiteLink`, `Remove-ADReplicationSiteLinkBridge` | The object |
 | `Set-ADReplicationConnection` | `fromServer`, the NTDS Settings object of the directory server `-ReplicateFromDirectoryServer` names, `schedule` and the tables |
 | `Move-ADDirectoryServer` | The server object, with its NTDS Settings object and connections, moved to the `CN=Servers` container of the site given; nothing when it is there already |
-| `Move-ADDirectoryServerOperationMasterRole` | Nothing yet: a role the target holds already is left as it is, and one that would move is refused (see below) |
+| `Move-ADDirectoryServerOperationMasterRole` | With `-Force`, `fSMORoleOwner` of each role's object, set to the target's NTDS Settings object through the target's own Web Services; a role the target holds already is left as it is, and a transfer without `-Force` is refused (see below) |
 
 The rules of these cmdlets:
 
@@ -511,23 +511,40 @@ The rules of these cmdlets:
   this domain ...` otherwise; a role the target already holds is left as it
   is; a role no controller holds cannot be transferred without `-Force`, an
   `ADException`; a read-only controller holds no role, an
-  `ArgumentException`. A role that would move then raises
-  `ADNotSupportedException`, before anything is sent: the Windows module
-  sends the `MoveADOperationMasterRole` action of [MS-ADCAP] 3.4.4.6 to the
-  Web Services of the controller that is to hold the role, which transfers it
-  through the rootDSE operation of [MS-ADTS] 3.1.1.3.3 (`becomeRidMaster`,
-  `becomePdc` and the others) and, with `Seize` and only once a transfer has
-  failed, writes `fSMORoleOwner`. samba-adws up to 1.0.6 never transfers:
-  it writes `fSMORoleOwner` at once, whatever `Seize` says, for the first
-  NTDS Settings object of the forest rather than its own, and answers without
-  `WasSeized`; nor can a rootDSE modify go through its `Put`. Run `samba-tool
-  fsmo transfer` or `samba-tool fsmo seize` on the controller that is to hold
-  the role meanwhile.
+  `ArgumentException`. The Windows module sends the `MoveADOperationMasterRole`
+  action of [MS-ADCAP] 3.4.4.6 to the Web Services of the controller that is
+  to hold the role, which transfers it through the rootDSE operation of
+  [MS-ADTS] 3.1.1.3.3 (`becomeRidMaster`, `becomePdc` and the others) and,
+  with `Seize` and only once a transfer has failed, writes `fSMORoleOwner`.
+  samba-adws up to 1.0.6 cannot transfer: its `Put` takes the object
+  reference as a distinguished name, so no rootDSE modify reaches the
+  directory, and its `MoveADOperationMasterRole` handler writes
+  `fSMORoleOwner` at once, whatever `Seize` says, for the first NTDS Settings
+  object of the forest rather than its own, so the module does not use it.
+  - Without `-Force`, a role that would move raises `ADNotSupportedException`
+    before anything is sent: run `samba-tool fsmo transfer --role=<role>` on
+    the controller that is to hold it.
+  - With `-Force`, the role is seized as `samba-tool fsmo seize --force`
+    seizes it: `fSMORoleOwner` of the role's object is replaced with the
+    target's NTDS Settings object, through a `Put` sent to the Web Services
+    of the target itself (samba-tool writes it on the controller that is to
+    hold the role), then read back there; a value that differs is an
+    `ADException`. Windows tries a transfer first; the module cannot, and
+    writes a warning when another controller holds the role. Each role asks
+    `ShouldProcess`. The target must run samba-adws.
+  - A RID master is seized only by a controller whose computer object has a
+    RID set (`rIDSetReferences`): `samba-tool fsmo seize --role=rid` makes a
+    missing one with `create_own_rid_set`, which allocates a RID pool and has
+    no ADWS operation, so the module raises `ADNotSupportedException`. A
+    controller joined to the domain normally has one.
+  - The DNS roles (`domaindns`, `forestdns`) are not operations master roles
+    of the Windows module; `samba-tool fsmo` moves them.
 
 What these cmdlets do not do yet:
 
 - No live test moves a role or a domain controller: the lab's one controller
-  holds every role, so only the roles already held and the refusals run.
+  holds every role, so only the roles already held, the refusals and
+  `-WhatIf` run. A seizure has not been run against a second controller.
   The refusal of a role that would move follows from the code only.
 - `Set-ADReplicationConnection` is checked through its refusals only: a
   single controller has no connection, and none is made to test it.
@@ -580,8 +597,9 @@ category `NotImplemented`, whose message gives the reason:
 The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Two parameters of
 implemented cmdlets raise the same exception: `-AuthType Basic` and
 `Get-ADObject -IncludeDeletedObjects`; and so does
-`Move-ADDirectoryServerOperationMasterRole` for a role that would move, which
-samba-adws cannot transfer yet (see [Topology](#topology)).
+`Move-ADDirectoryServerOperationMasterRole` for a role to transfer without
+`-Force`, which samba-adws cannot transfer yet, and for a RID master seized by
+a controller without a RID set (see [Topology](#topology)).
 
 ## -Server
 

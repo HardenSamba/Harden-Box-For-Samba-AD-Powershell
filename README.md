@@ -39,7 +39,7 @@ authenticates with the caller's Kerberos ticket.
 `Get-ADAccountResultantPasswordReplicationPolicy`, `Get-ADReplicationSite`,
 `Get-ADReplicationSubnet`, `Get-ADReplicationSiteLink`,
 `Get-ADReplicationSiteLinkBridge` and `Get-ADReplicationConnection`.
-`tests/test_live.ps1` passed 146 of 146 checks against a lab controller
+`tests/test_live.ps1` passed 147 of 147 checks against a lab controller
 running Samba AD 4.22 and samba-adws 1.0.6, without writing anything.
 
 **60 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
@@ -59,9 +59,10 @@ and `Remove-ADPrincipalGroupMembership`; `Enable-ADAccount`,
 `Set-ADReplicationConnection`, `Move-ADDirectoryServer` and
 `Move-ADDirectoryServerOperationMasterRole`. Sites and subnets are checked as
 `samba-tool sites` checks them. `Move-ADDirectoryServerOperationMasterRole`
-moves no role yet: samba-adws cannot transfer one as the protocol requires,
-so a role that would move raises `ADNotSupportedException`, and
-`samba-tool fsmo` does it meanwhile. `tests/test_live_write.ps1` passed 131
+seizes roles with `-Force`, as `samba-tool fsmo seize --force` does, but
+cannot transfer one: samba-adws cannot send the rootDSE operation the
+protocol requires, so a transfer raises `ADNotSupportedException`, and
+`samba-tool fsmo transfer` does it meanwhile. `tests/test_live_write.ps1` passed 131
 of 131 checks against the same controller, all inside an organizational unit
 it creates and removes, on a password policy of its own, and on sites, links,
 a bridge, a server object and subnets of its own. `tests/test_live.ps1`
@@ -528,7 +529,7 @@ when its output differs from what is committed.
 
 ### The live test
 
-`tests/test_live.ps1` runs 146 read-only checks against a real controller that
+`tests/test_live.ps1` runs 147 read-only checks against a real controller that
 runs samba-adws, with a Kerberos ticket obtained beforehand:
 
 ```bash
@@ -604,7 +605,7 @@ Tracked in
 No check gates a merge: the default branch has no protection, so a green tick
 is not a condition of merging here.
 
-What has been verified, outside CI: the live tests passed 146 of 146 and 131 of
+What has been verified, outside CI: the live tests passed 147 of 147 and 131 of
 131 against the lab controller; in a Debian 13 container the package builds, passes lintian and
 its tests, and installs, works and removes for root and for `nobody`; and the
 installer tests pass. Nothing has run on Windows.
