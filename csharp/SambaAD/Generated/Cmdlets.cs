@@ -1264,7 +1264,6 @@ public sealed partial class GetADReplicationConnectionCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADReplicationConnection is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationFailure: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationfailure?view=windowsserver2025-ps
@@ -1399,7 +1398,6 @@ public sealed partial class GetADReplicationSiteCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADReplicationSite is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationSiteLink: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationsitelink?view=windowsserver2025-ps
@@ -1429,7 +1427,6 @@ public sealed partial class GetADReplicationSiteLinkCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADReplicationSiteLink is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationSiteLinkBridge: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationsitelinkbridge?view=windowsserver2025-ps
@@ -1459,7 +1456,6 @@ public sealed partial class GetADReplicationSiteLinkBridgeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADReplicationSiteLinkBridge is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationSubnet: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationsubnet?view=windowsserver2025-ps
@@ -1489,7 +1485,6 @@ public sealed partial class GetADReplicationSubnetCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Get-ADReplicationSubnet is not implemented in SambaAD yet.");
 }
 
 // Get-ADReplicationUpToDatenessVectorTable: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adreplicationuptodatenessvectortable?view=windowsserver2025-ps
@@ -1862,7 +1857,6 @@ public sealed partial class MoveADDirectoryServerCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Move-ADDirectoryServer is not implemented in SambaAD yet.");
 }
 
 // Move-ADDirectoryServerOperationMasterRole: https://learn.microsoft.com/en-us/powershell/module/activedirectory/move-addirectoryserveroperationmasterrole?view=windowsserver2025-ps
@@ -1894,7 +1888,6 @@ public sealed partial class MoveADDirectoryServerOperationMasterRoleCommand : AD
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Move-ADDirectoryServerOperationMasterRole is not implemented in SambaAD yet.");
 }
 
 // Move-ADObject: https://learn.microsoft.com/en-us/powershell/module/activedirectory/move-adobject?view=windowsserver2025-ps
@@ -2756,7 +2749,6 @@ public sealed partial class NewADReplicationSiteCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADReplicationSite is not implemented in SambaAD yet.");
 }
 
 // New-ADReplicationSiteLink: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adreplicationsitelink?view=windowsserver2025-ps
@@ -2806,7 +2798,6 @@ public sealed partial class NewADReplicationSiteLinkCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADReplicationSiteLink is not implemented in SambaAD yet.");
 }
 
 // New-ADReplicationSiteLinkBridge: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adreplicationsitelinkbridge?view=windowsserver2025-ps
@@ -2847,7 +2838,6 @@ public sealed partial class NewADReplicationSiteLinkBridgeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADReplicationSiteLinkBridge is not implemented in SambaAD yet.");
 }
 
 // New-ADReplicationSubnet: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adreplicationsubnet?view=windowsserver2025-ps
@@ -2888,7 +2878,6 @@ public sealed partial class NewADReplicationSubnetCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("New-ADReplicationSubnet is not implemented in SambaAD yet.");
 }
 
 // New-ADResourceProperty: https://learn.microsoft.com/en-us/powershell/module/activedirectory/new-adresourceproperty?view=windowsserver2025-ps
@@ -3758,7 +3747,6 @@ public sealed partial class RemoveADReplicationSiteCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADReplicationSite is not implemented in SambaAD yet.");
 }
 
 // Remove-ADReplicationSiteLink: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adreplicationsitelink?view=windowsserver2025-ps
@@ -3781,7 +3769,6 @@ public sealed partial class RemoveADReplicationSiteLinkCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADReplicationSiteLink is not implemented in SambaAD yet.");
 }
 
 // Remove-ADReplicationSiteLinkBridge: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adreplicationsitelinkbridge?view=windowsserver2025-ps
@@ -3804,7 +3791,6 @@ public sealed partial class RemoveADReplicationSiteLinkBridgeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADReplicationSiteLinkBridge is not implemented in SambaAD yet.");
 }
 
 // Remove-ADReplicationSubnet: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adreplicationsubnet?view=windowsserver2025-ps
@@ -3827,7 +3813,6 @@ public sealed partial class RemoveADReplicationSubnetCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Remove-ADReplicationSubnet is not implemented in SambaAD yet.");
 }
 
 // Remove-ADResourceProperty: https://learn.microsoft.com/en-us/powershell/module/activedirectory/remove-adresourceproperty?view=windowsserver2025-ps
@@ -5431,7 +5416,6 @@ public sealed partial class SetADReplicationConnectionCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADReplicationConnection is not implemented in SambaAD yet.");
 }
 
 // Set-ADReplicationSite: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adreplicationsite?view=windowsserver2025-ps
@@ -5529,7 +5513,6 @@ public sealed partial class SetADReplicationSiteCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADReplicationSite is not implemented in SambaAD yet.");
 }
 
 // Set-ADReplicationSiteLink: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adreplicationsitelink?view=windowsserver2025-ps
@@ -5585,7 +5568,6 @@ public sealed partial class SetADReplicationSiteLinkCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADReplicationSiteLink is not implemented in SambaAD yet.");
 }
 
 // Set-ADReplicationSiteLinkBridge: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adreplicationsitelinkbridge?view=windowsserver2025-ps
@@ -5632,7 +5614,6 @@ public sealed partial class SetADReplicationSiteLinkBridgeCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADReplicationSiteLinkBridge is not implemented in SambaAD yet.");
 }
 
 // Set-ADReplicationSubnet: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adreplicationsubnet?view=windowsserver2025-ps
@@ -5682,7 +5663,6 @@ public sealed partial class SetADReplicationSubnetCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Set-ADReplicationSubnet is not implemented in SambaAD yet.");
 }
 
 // Set-ADResourceProperty: https://learn.microsoft.com/en-us/powershell/module/activedirectory/set-adresourceproperty?view=windowsserver2025-ps

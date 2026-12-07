@@ -44,11 +44,12 @@ public abstract partial class ADCmdlet
     }
 
     // The LDAP attributes to fetch for a type: those behind its default set,
-    // behind each property asked for, objectClass and objectGUID.
+    // behind each property asked for, objectClass and objectGUID. Those of a
+    // companion object are read with it.
     protected static List<string> AttributesFor(ADType type, IEnumerable<string>? properties)
     {
         var names = new List<string> { "objectClass", "objectGUID" };
-        foreach (var property in type.Defaults)
+        foreach (var property in type.Defaults.Where(p => !p.OnCompanion))
         {
             names.AddRange(property.Attributes);
         }
@@ -57,7 +58,10 @@ public abstract partial class ADCmdlet
             var property = type.Property(requested.Trim());
             if (property != null)
             {
-                names.AddRange(property.Attributes);
+                if (!property.OnCompanion)
+                {
+                    names.AddRange(property.Attributes);
+                }
             }
             else if (requested.Trim() != "*")
             {
@@ -116,6 +120,10 @@ public abstract partial class ADCmdlet
         var requested = properties?.Select(p => p.Trim()).ToList() ?? new List<string>();
         bool all = requested.Contains("*");
         var source = all ? Directory(c => c.GetWhole(entry.DistinguishedName)) : entry;
+        if (type.CompanionRdn != null)
+        {
+            source = source.WithCompanion(ReadCompanion(type, source.DistinguishedName, requested, all));
+        }
         var made = ADEntity.Read(source, type, requested, all, ControllerName.Host);
         foreach (var (name, value) in made.Values.ToList())
         {
@@ -125,6 +133,16 @@ public abstract partial class ADCmdlet
             }
         }
         return made;
+    }
+
+    // The companion object of an object, with the attributes of the
+    // properties shown that it holds; null when none is shown or it is absent.
+    private DirectoryEntry? ReadCompanion(ADType type, string distinguishedName, IReadOnlyCollection<string> requested, bool all)
+    {
+        var attributes = type.Properties
+            .Where(p => p.OnCompanion && (all || p.IsDefault || requested.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
+            .SelectMany(p => p.Attributes).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return attributes.Count == 0 ? null : ReadEntry(type.CompanionRdn + "," + distinguishedName, attributes);
     }
 
     // The distinguished name of the object of the domain that holds a SID,
@@ -244,11 +262,15 @@ public abstract partial class ADCmdlet
 
     // Where a type's objects are searched when the caller names no base: the
     // domain, or the configuration partition for the types kept there.
-    protected string DefaultBase(ADType type) => type.Container switch
+    protected string DefaultBase(ADType type)
     {
-        ADContainer.Configuration => NamingContext("configurationNamingContext"),
-        _ => DefaultNamingContext,
-    };
+        string partition = type.Container switch
+        {
+            ADContainer.Configuration => NamingContext("configurationNamingContext"),
+            _ => DefaultNamingContext,
+        };
+        return type.BaseRdn.Length == 0 ? partition : type.BaseRdn + "," + partition;
+    }
 
     // Translates -Filter for a type, reading $variables from the caller.
     protected string TranslateFilter(ADType type, string expression) =>

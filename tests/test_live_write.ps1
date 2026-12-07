@@ -4,7 +4,12 @@
 # creates unprotected at the top of the domain and removes with everything
 # under it at the end, whatever happened; the one object that cannot live
 # there, a fine-grained password policy, is named SambaAD-Test-PSO and
-# removed the same way. It refuses to run if either is already there.
+# removed the same way. The topology objects live in the configuration
+# partition: the test's sites, site links, bridges and server are named
+# SambaAD-Test-*, its subnets lie in the documentation ranges of RFC 5737
+# (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), and they are removed the
+# same way. It refuses to run if any of them is already there. No other
+# site, subnet, link or server is written.
 # tests/README.md says how to run it.
 [CmdletBinding()]
 param(
@@ -58,6 +63,20 @@ if (& $find) {
 $findPolicies = { @(Get-ADFineGrainedPasswordPolicy -LDAPFilter '(name=SambaAD-Test-PSO*)') }
 if ((& $findPolicies).Count -gt 0) {
     throw "A password policy named SambaAD-Test-PSO* already exists under $domain; remove it before running this test."
+}
+
+# The test's own topology objects, in the order they are removed: subnets,
+# bridges, site links, servers, then sites.
+$sitesDn = "CN=Sites,$((Get-ADRootDSE).configurationNamingContext)"
+$findTopology = {
+    @(Get-ADObject -LDAPFilter '(&(objectClass=subnet)(|(name=192.0.2.*)(name=198.51.100.*)(name=203.0.113.*)))' -SearchBase "CN=Subnets,$sitesDn" -SearchScope OneLevel) +
+    @(Get-ADObject -LDAPFilter '(&(objectClass=siteLinkBridge)(name=SambaAD-Test-*))' -SearchBase $sitesDn) +
+    @(Get-ADObject -LDAPFilter '(&(objectClass=siteLink)(name=SambaAD-Test-*))' -SearchBase $sitesDn) +
+    @(Get-ADObject -LDAPFilter '(&(objectClass=server)(name=SambaAD-Test-*))' -SearchBase $sitesDn) +
+    @(Get-ADObject -LDAPFilter '(&(objectClass=site)(name=SambaAD-Test-*))' -SearchBase $sitesDn -SearchScope OneLevel)
+}
+if ((& $findTopology).Count -gt 0) {
+    throw "A SambaAD-Test-* site, link, bridge or server, or a subnet of the RFC 5737 ranges, already exists under $sitesDn; remove it before running this test."
 }
 
 try {
@@ -309,6 +328,124 @@ try {
     Remove-ADFineGrainedPasswordPolicy SambaAD-Test-PSO -Confirm:$false
     Assert-Live 'Remove-ADFineGrainedPasswordPolicy' ((& $findPolicies).Count -eq 0)
 
+    # Topology: sites, subnets, site links, bridges and a server moved between
+    # the test's sites. Nothing is protected from deletion, which would change
+    # the containers of the configuration partition above them.
+    $siteA = New-ADReplicationSite -Name SambaAD-Test-SiteA -Description 'site A' -UniversalGroupCachingEnabled $true -TopologyCleanupEnabled $false -PassThru
+    Assert-Live 'New-ADReplicationSite PassThru' ($siteA -is [SambaAD.Management.ADReplicationSite] -and $siteA.DistinguishedName -eq "CN=SambaAD-Test-SiteA,$sitesDn")
+    Assert-Live 'site settings and description' ($siteA.UniversalGroupCachingEnabled -eq $true -and $siteA.TopologyCleanupEnabled -eq $false -and
+        $siteA.AutomaticTopologyGenerationEnabled -eq $true -and $siteA.Description -eq 'site A')
+    Assert-Live 'options bits of the NTDS Site Settings object' ((Get-ADObject "CN=NTDS Site Settings,$($siteA.DistinguishedName)" -Properties options).options -eq 0x22)
+    Assert-Live 'Servers container, as samba-tool sites create' ((Get-ADObject "CN=Servers,$($siteA.DistinguishedName)" -Properties objectClass).ObjectClass -eq 'serversContainer')
+    Assert-Refused 'site name taken' { New-ADReplicationSite -Name SambaAD-Test-SiteA } 'ADIdentityAlreadyExistsException' 'samba-tool sites create'
+    New-ADReplicationSite -Name SambaAD-Test-WhatIf -WhatIf
+    Assert-Live 'New-ADReplicationSite -WhatIf writes nothing' (@(Get-ADReplicationSite -Filter "Name -eq 'SambaAD-Test-WhatIf'").Count -eq 0)
+    $schedule = New-Object SambaAD.Management.ActiveDirectorySchedule
+    $schedule.ResetSchedule()
+    $schedule.SetDailySchedule('Twenty', 'Zero', 'TwentyTwo', 'Thirty')
+    $siteB = New-ADReplicationSite SambaAD-Test-SiteB -ReplicationSchedule $schedule -UniversalGroupCachingRefreshSite SambaAD-Test-SiteA -PassThru
+    $raw = $siteB.ReplicationSchedule.RawSchedule
+    Assert-Live 'site schedule written and read' ($raw[0, 20, 0] -and $raw[6, 22, 1] -and -not $raw[0, 22, 2] -and -not $raw[3, 19, 3])
+    Assert-Live 'universal group caching refresh site' ($siteB.UniversalGroupCachingRefreshSite -eq $siteA.DistinguishedName)
+    Set-ADReplicationSite SambaAD-Test-SiteA -UniversalGroupCachingEnabled $false -RedundantServerTopologyEnabled $true -Description 'changed' -ManagedBy sadtest-user
+    $read = Get-ADReplicationSite SambaAD-Test-SiteA
+    Assert-Live 'Set-ADReplicationSite settings and site' ($read.UniversalGroupCachingEnabled -eq $false -and $read.RedundantServerTopologyEnabled -eq $true -and
+        $read.TopologyCleanupEnabled -eq $false -and $read.Description -eq 'changed' -and $read.ManagedBy -eq $user.DistinguishedName)
+    $read.ScheduleHashingEnabled = $true
+    $read.ReplicationSchedule = $schedule
+    Set-ADReplicationSite -Instance $read
+    $read = Get-ADReplicationSite SambaAD-Test-SiteA
+    Assert-Live 'Set-ADReplicationSite -Instance' ($read.ScheduleHashingEnabled -eq $true -and $read.ReplicationSchedule.RawSchedule[2, 21, 0] -and
+        -not $read.ReplicationSchedule.RawSchedule[2, 23, 0])
+    $read.ReplicationSchedule.SetSchedule([DayOfWeek]::Monday, 'Two', 'Zero', 'Three', 'Zero')
+    Set-ADReplicationSite -Instance $read
+    Assert-Live 'a schedule changed in place is written' ((Get-ADReplicationSite SambaAD-Test-SiteA).ReplicationSchedule.RawSchedule[1, 2, 3])
+    Set-ADReplicationSite SambaAD-Test-SiteA -InterSiteTopologyGenerator (Get-ADDomainController).Name -WhatIf
+    Assert-Live 'Set-ADReplicationSite -WhatIf writes nothing' ($null -eq (Get-ADReplicationSite SambaAD-Test-SiteA).InterSiteTopologyGenerator)
+    Assert-Live 'sites by filter' (@(Get-ADReplicationSite -Filter "Name -like 'SambaAD-Test-*'").Count -eq 2)
+
+    # Subnets, as samba-tool sites subnet checks them.
+    $subnet = New-ADReplicationSubnet -Name 192.0.2.0/24 -Site SambaAD-Test-SiteA -Location 'Lab/Test' -Description 'documentation range' -PassThru
+    Assert-Live 'New-ADReplicationSubnet' ($subnet -is [SambaAD.Management.ADReplicationSubnet] -and $subnet.Name -eq '192.0.2.0/24' -and
+        $subnet.Site -eq $siteA.DistinguishedName -and $subnet.Location -eq 'Lab/Test' -and $subnet.DistinguishedName -eq "CN=192.0.2.0/24,CN=Subnets,$sitesDn")
+    Assert-Refused 'subnet taken' { New-ADReplicationSubnet -Name 192.0.2.0/24 -Site SambaAD-Test-SiteB } 'ADIdentityAlreadyExistsException'
+    Assert-Refused 'subnet of a missing site' { New-ADReplicationSubnet -Name 198.51.100.0/24 -Site SambaAD-Test-NoSite } 'ADIdentityNotFoundException'
+    Assert-Refused 'not a subnet' { New-ADReplicationSubnet -Name 198.51.100.0/33 } 'ADException' 'invalid dn syntax'
+    New-ADReplicationSubnet 198.51.100.0/24
+    Assert-Live 'subnet without a site' ($null -eq (Get-ADReplicationSubnet 198.51.100.0/24).Site)
+    Set-ADReplicationSubnet 198.51.100.0/24 -Site SambaAD-Test-SiteB -Location 'B'
+    Assert-Live 'Set-ADReplicationSubnet -Site' ((Get-ADReplicationSubnet 198.51.100.0/24).Site -eq $siteB.DistinguishedName)
+    Assert-Refused 'subnet moved to a missing site' { Set-ADReplicationSubnet 198.51.100.0/24 -Site SambaAD-Test-NoSite } 'ADIdentityNotFoundException'
+    $read = Get-ADReplicationSubnet 198.51.100.0/24 -Properties Description
+    $read.Description = 'via instance'
+    Set-ADReplicationSubnet -Instance $read
+    Assert-Live 'Set-ADReplicationSubnet -Instance' ((Get-ADReplicationSubnet 198.51.100.0/24 -Properties Description).Description -eq 'via instance')
+    Assert-Live 'subnets by site' ((@(Get-ADReplicationSubnet -Filter "Site -eq '$($siteA.DistinguishedName)'").Name -join ',') -eq '192.0.2.0/24')
+    Remove-ADReplicationSubnet 198.51.100.0/24 -WhatIf
+    Assert-Live 'Remove-ADReplicationSubnet -WhatIf keeps it' (@(Get-ADReplicationSubnet -Filter "Name -eq '198.51.100.0/24'").Count -eq 1)
+    Remove-ADReplicationSubnet 198.51.100.0/24 -Confirm:$false
+    Assert-Live 'Remove-ADReplicationSubnet' (@(Get-ADReplicationSubnet -Filter "Name -eq '198.51.100.0/24'").Count -eq 0)
+    Assert-Refused 'missing subnet removed' { Remove-ADReplicationSubnet 203.0.113.0/24 -Confirm:$false } 'ADIdentityNotFoundException'
+
+    # Site links and bridges.
+    $link = New-ADReplicationSiteLink -Name SambaAD-Test-Link -SitesIncluded SambaAD-Test-SiteA, SambaAD-Test-SiteB -PassThru
+    Assert-Live 'New-ADReplicationSiteLink defaults' ($link -is [SambaAD.Management.ADReplicationSiteLink] -and $link.Cost -eq 100 -and
+        $link.ReplicationFrequencyInMinutes -eq 180 -and @($link.SitesIncluded).Count -eq 2 -and
+        $link.DistinguishedName -eq "CN=SambaAD-Test-Link,CN=IP,CN=Inter-Site Transports,$sitesDn")
+    Set-ADReplicationSiteLink SambaAD-Test-Link -Cost 50 -ReplicationFrequencyInMinutes 60 -SitesIncluded @{ Remove = 'SambaAD-Test-SiteB' } -ReplicationSchedule $schedule -Description 'link'
+    $read = Get-ADReplicationSiteLink SambaAD-Test-Link -Properties Description, ReplicationSchedule, InterSiteTransportProtocol
+    Assert-Live 'Set-ADReplicationSiteLink' ($read.Cost -eq 50 -and $read.ReplicationFrequencyInMinutes -eq 60 -and "$($read.SitesIncluded)" -eq $siteA.DistinguishedName -and
+        $read.Description -eq 'link' -and $read.ReplicationSchedule.RawSchedule[4, 21, 1] -and $read.InterSiteTransportProtocol -eq 'IP')
+    Set-ADReplicationSiteLink SambaAD-Test-Link -SitesIncluded @{ Add = 'SambaAD-Test-SiteB' }
+    $read = Get-ADReplicationSiteLink SambaAD-Test-Link
+    Assert-Live 'site added to a link' (@($read.SitesIncluded).Count -eq 2)
+    $read.Cost = 75
+    Set-ADReplicationSiteLink -Instance $read
+    Assert-Live 'Set-ADReplicationSiteLink -Instance' ((Get-ADReplicationSiteLink SambaAD-Test-Link).Cost -eq 75 -and
+        @(Get-ADReplicationSiteLink -Filter 'Cost -eq 75').Name -contains 'SambaAD-Test-Link')
+    Assert-Refused 'link to a missing site' { Set-ADReplicationSiteLink SambaAD-Test-Link -SitesIncluded @{ Add = 'SambaAD-Test-NoSite' } } 'ADIdentityNotFoundException'
+    $smtp = New-ADReplicationSiteLink SambaAD-Test-SmtpLink -SitesIncluded SambaAD-Test-SiteA, SambaAD-Test-SiteB -InterSiteTransportProtocol SMTP -Cost 10 -PassThru
+    Assert-Live 'SMTP site link' ($smtp.DistinguishedName -eq "CN=SambaAD-Test-SmtpLink,CN=SMTP,CN=Inter-Site Transports,$sitesDn" -and $smtp.Cost -eq 10 -and
+        (Get-ADReplicationSiteLink SambaAD-Test-SmtpLink -Properties InterSiteTransportProtocol).InterSiteTransportProtocol -eq 'SMTP')
+    $copy = New-ADReplicationSiteLink SambaAD-Test-SmtpCopy -Instance (Get-ADReplicationSiteLink SambaAD-Test-SmtpLink) -SitesIncluded SambaAD-Test-SiteA, SambaAD-Test-SiteB -PassThru
+    Assert-Live 'a link from an SMTP template is an SMTP link' ($copy.DistinguishedName -eq "CN=SambaAD-Test-SmtpCopy,CN=SMTP,CN=Inter-Site Transports,$sitesDn")
+    Remove-ADReplicationSiteLink SambaAD-Test-SmtpCopy -Confirm:$false
+    Assert-Refused 'unknown key of a link list' { Set-ADReplicationSiteLink SambaAD-Test-Link -SitesIncluded @{ Ad = 'SambaAD-Test-SiteB' } } 'ArgumentException' 'none of Add, Remove and Replace'
+    New-ADReplicationSiteLink SambaAD-Test-Link2 -SitesIncluded SambaAD-Test-SiteB, SambaAD-Test-SiteA -Cost 200
+    $bridge = New-ADReplicationSiteLinkBridge -Name SambaAD-Test-Bridge -SiteLinksIncluded SambaAD-Test-Link, SambaAD-Test-Link2 -Description 'bridge' -PassThru
+    Assert-Live 'New-ADReplicationSiteLinkBridge' ($bridge -is [SambaAD.Management.ADReplicationSiteLinkBridge] -and @($bridge.SiteLinksIncluded).Count -eq 2 -and
+        $bridge.Description -eq 'bridge' -and $bridge.DistinguishedName -eq "CN=SambaAD-Test-Bridge,CN=IP,CN=Inter-Site Transports,$sitesDn")
+    Set-ADReplicationSiteLinkBridge SambaAD-Test-Bridge -SiteLinksIncluded @{ Remove = 'SambaAD-Test-Link2' } -Description 'one link'
+    $read = Get-ADReplicationSiteLinkBridge SambaAD-Test-Bridge
+    Assert-Live 'Set-ADReplicationSiteLinkBridge' ("$($read.SiteLinksIncluded)" -eq $link.DistinguishedName -and $read.Description -eq 'one link')
+    Remove-ADReplicationSiteLinkBridge SambaAD-Test-Bridge -Confirm:$false
+    Remove-ADReplicationSiteLink SambaAD-Test-Link2 -Confirm:$false
+    Remove-ADReplicationSiteLink SambaAD-Test-SmtpLink -Confirm:$false
+    Assert-Live 'bridge and links removed' (@(Get-ADReplicationSiteLinkBridge -Filter "Name -like 'SambaAD-Test-*'").Count -eq 0 -and
+        (@(Get-ADReplicationSiteLink -Filter "Name -like 'SambaAD-Test-*'").Name -join ',') -eq 'SambaAD-Test-Link')
+
+    # A server object of the test, not a directory server, moved between the
+    # test's sites; a site that holds it cannot be removed.
+    New-ADObject -Type server -Name SambaAD-Test-Server -Path "CN=Servers,$($siteA.DistinguishedName)"
+    Assert-Refused 'site with a server not removed, as samba-tool sites remove' { Remove-ADReplicationSite SambaAD-Test-SiteA -Confirm:$false } 'ADException' 'still has servers'
+    Move-ADDirectoryServer SambaAD-Test-Server -Site SambaAD-Test-SiteB -WhatIf
+    Assert-Live 'Move-ADDirectoryServer -WhatIf moves nothing' (@(Get-ADObject -LDAPFilter '(name=SambaAD-Test-Server)' -SearchBase "CN=Servers,$($siteA.DistinguishedName)").Count -eq 1)
+    Move-ADDirectoryServer SambaAD-Test-Server -Site SambaAD-Test-SiteB -Confirm:$false
+    Assert-Live 'Move-ADDirectoryServer' (@(Get-ADObject -LDAPFilter '(name=SambaAD-Test-Server)' -SearchBase "CN=Servers,$($siteB.DistinguishedName)").Count -eq 1 -and
+        @(Get-ADObject -LDAPFilter '(name=SambaAD-Test-Server)' -SearchBase "CN=Servers,$($siteA.DistinguishedName)").Count -eq 0)
+    Move-ADDirectoryServer "CN=SambaAD-Test-Server,CN=Servers,$($siteB.DistinguishedName)" -Site $siteB.DistinguishedName -Confirm:$false
+    Assert-Refused 'a server that is no directory server replicates nothing' { Set-ADReplicationSite SambaAD-Test-SiteB -InterSiteTopologyGenerator SambaAD-Test-Server -WhatIf } 'ADIdentityNotFoundException' 'no NTDS Settings object'
+    Remove-ADReplicationSite SambaAD-Test-SiteA -WhatIf
+    Assert-Live 'Remove-ADReplicationSite -WhatIf keeps it' (@(Get-ADReplicationSite -Filter "Name -eq 'SambaAD-Test-SiteA'").Count -eq 1)
+    Remove-ADReplicationSite SambaAD-Test-SiteA -Confirm:$false
+    Assert-Live 'Remove-ADReplicationSite removes the site tree' (@(Get-ADObject -LDAPFilter '(objectClass=*)' -SearchBase $sitesDn -SearchScope OneLevel |
+        Where-Object Name -eq 'SambaAD-Test-SiteA').Count -eq 0 -and $null -eq (Get-ADReplicationSubnet 192.0.2.0/24).Site)
+    Remove-ADObject "CN=SambaAD-Test-Server,CN=Servers,$($siteB.DistinguishedName)" -Recursive -Confirm:$false
+    Remove-ADReplicationSiteLink SambaAD-Test-Link -Confirm:$false
+    Remove-ADReplicationSubnet 192.0.2.0/24 -Confirm:$false
+    Remove-ADReplicationSite SambaAD-Test-SiteB -Confirm:$false
+    Assert-Live 'topology objects removed' ((& $findTopology).Count -eq 0)
+
     # Removal.
     Remove-ADUser sadtest-template -Confirm:$false
     Remove-ADComputer sadtest-pc -Confirm:$false
@@ -325,6 +462,20 @@ catch {
     $script:failures.Add("stopped: $($_.Exception.GetType().Name): $_ $($_.ScriptStackTrace)")
 }
 finally {
+    foreach ($object in & $findTopology) {
+        try {
+            if ($object.ObjectClass -eq 'site') {
+                Remove-ADReplicationSite $object.DistinguishedName -Confirm:$false
+            } else {
+                Remove-ADObject $object.DistinguishedName -Recursive -Confirm:$false
+            }
+        } catch {
+            $script:failures.Add("cleanup: $($object.DistinguishedName): $_")
+        }
+    }
+    if ((& $findTopology).Count -gt 0) {
+        $script:failures.Add('cleanup: a SambaAD-Test topology object is still there')
+    }
     foreach ($policy in & $findPolicies) {
         if ((Get-ADFineGrainedPasswordPolicy $policy -Properties ProtectedFromAccidentalDeletion).ProtectedFromAccidentalDeletion) {
             Set-ADFineGrainedPasswordPolicy $policy -ProtectedFromAccidentalDeletion $false
