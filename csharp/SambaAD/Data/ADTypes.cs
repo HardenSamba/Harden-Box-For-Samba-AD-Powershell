@@ -15,6 +15,14 @@ public sealed class PropertyDefinition
     public bool IsDefault { get; }
     public Func<DirectoryEntry, object?> Read { get; }
 
+    // Whether the attributes are those of the type's companion object, such
+    // as the NTDS Site Settings object of a site, rather than its own.
+    public bool OnCompanion { get; init; }
+
+    // Why -Filter cannot test the property, when no attribute stores it as
+    // the property shows it; null when it can.
+    public string? FilterNote { get; init; }
+
     public PropertyDefinition(string name, string[] attributes, bool isDefault, Func<DirectoryEntry, object?> read)
     {
         Name = name;
@@ -38,6 +46,15 @@ public sealed class ADType
     public string NameAttribute { get; }
     public string AccountSuffix { get; init; } = "";
     public ADContainer Container { get; init; } = ADContainer.Domain;
+
+    // The container of the partition the type's objects are searched under
+    // when no base is named, relative to it, such as CN=Sites; empty for the
+    // partition itself.
+    public string BaseRdn { get; init; } = "";
+
+    // The relative name of the child object that holds some of the type's
+    // properties, such as CN=NTDS Site Settings under a site; null for none.
+    public string? CompanionRdn { get; init; }
     public IReadOnlyList<PropertyDefinition> Properties { get; }
     private readonly Dictionary<string, PropertyDefinition> byName;
 
@@ -246,21 +263,163 @@ public static class ADTypes
             Def("ReversibleEncryptionEnabled", new[] { "pwdProperties" }, true, e => int.TryParse(e.FirstString("pwdProperties"), out int p) ? (p & 0x10) != 0 : null),
         });
 
+    // The Booleans of a site that the options of its NTDS Site Settings
+    // object hold, with their bit ([MS-ADTS] 6.1.1.2.2.1.1; 0x800 and 0x1000,
+    // NTDSSETTINGS_OPT_W2K3_IGNORE_SCHEDULES and _W2K3_BRIDGES_REQUIRED, from
+    // the public ntdsapi.h) and whether $true clears the bit rather than sets it.
+    public static readonly (string Name, int Bit, bool Inverted)[] SiteOptions =
+    {
+        ("AutomaticInterSiteTopologyGenerationEnabled", 0x10, true),
+        ("AutomaticTopologyGenerationEnabled", 0x1, true),
+        ("RedundantServerTopologyEnabled", 0x400, false),
+        ("ScheduleHashingEnabled", 0x200, false),
+        ("TopologyCleanupEnabled", 0x2, true),
+        ("TopologyDetectStaleEnabled", 0x8, true),
+        ("TopologyMinimumHopsEnabled", 0x4, true),
+        ("UniversalGroupCachingEnabled", 0x20, false),
+        ("WindowsServer2000BridgeheadSelectionMethodEnabled", 0x100, false),
+        ("WindowsServer2000KCCISTGSelectionBehaviorEnabled", 0x80, false),
+        ("WindowsServer2003KCCBehaviorEnabled", 0x40, false),
+        ("WindowsServer2003KCCIgnoreScheduleEnabled", 0x800, false),
+        ("WindowsServer2003KCCSiteLinkBridgingEnabled", 0x1000, false),
+    };
+
+    // The topology objects of the configuration partition. A site keeps its
+    // replication settings on its NTDS Site Settings child ([MS-ADTS]
+    // 6.1.1.2.2.1.1): the options bits, the inter-site topology generator, the
+    // schedule and the preferred site for universal group caching.
+    public static readonly ADType ReplicationSite = Build("ADReplicationSite", new[] { "ADReplicationSite", "ADObject" },
+        "site", "(objectClass=site)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Text("Description", "description", true),
+            Text("ManagedBy", "managedBy", true),
+        }).Concat(SiteOptions.Select(o => SiteOption(o.Name, o.Bit, o.Inverted))).Concat(new[]
+        {
+            Settings("InterSiteTopologyGenerator", "interSiteTopologyGenerator", s => s.FirstString("interSiteTopologyGenerator")),
+            Settings("ReplicationSchedule", "schedule", s => Schedule(s)),
+            Settings("UniversalGroupCachingRefreshSite", "msDS-Preferred-GC-Site", s => s.FirstString("msDS-Preferred-GC-Site")),
+        }), container: ADContainer.Configuration, baseRdn: "CN=Sites", companionRdn: "CN=NTDS Site Settings");
+
+    public static readonly ADType ReplicationSubnet = Build("ADReplicationSubnet", new[] { "ADReplicationSubnet", "ADObject" },
+        "subnet", "(objectClass=subnet)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Text("Location", "location", true),
+            Text("Site", "siteObject", true),
+            Text("Description", "description"),
+        }), container: ADContainer.Configuration, baseRdn: "CN=Subnets,CN=Sites");
+
+    public static readonly ADType ReplicationSiteLink = Build("ADReplicationSiteLink", new[] { "ADReplicationSiteLink", "ADObject" },
+        "siteLink", "(objectClass=siteLink)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Def("Cost", new[] { "cost" }, true, e => Number(e, "cost")),
+            Def("ReplicationFrequencyInMinutes", new[] { "replInterval" }, true, e => Number(e, "replInterval")),
+            Multi("SitesIncluded", "siteList", true, e => Strings(e, "siteList")),
+            Text("Description", "description"),
+            Transport(),
+            Def("ReplicationSchedule", new[] { "schedule" }, false, e => Schedule(e)),
+        }), container: ADContainer.Configuration, baseRdn: "CN=Inter-Site Transports,CN=Sites");
+
+    public static readonly ADType ReplicationSiteLinkBridge = Build("ADReplicationSiteLinkBridge",
+        new[] { "ADReplicationSiteLinkBridge", "ADObject" },
+        "siteLinkBridge", "(objectClass=siteLinkBridge)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Text("Description", "description", true),
+            Multi("SiteLinksIncluded", "siteLinkList", true, e => Strings(e, "siteLinkList")),
+            Transport(),
+        }), container: ADContainer.Configuration, baseRdn: "CN=Inter-Site Transports,CN=Sites");
+
+    // A connection lies under the NTDS Settings object of the server that
+    // replicates through it; NTDSCONN_OPT_IS_GENERATED, bit 0x1 of options,
+    // marks one the KCC made ([MS-ADTS] 6.1.1.2.2.1.2.1.1).
+    public static readonly ADType ReplicationConnection = Build("ADReplicationConnection",
+        new[] { "ADReplicationConnection", "ADObject" },
+        "nTDSConnection", "(objectClass=nTDSConnection)", false, false, "name",
+        ObjectProperties(defaults: true).Concat(new[]
+        {
+            Def("AutoGenerated", new[] { "options" }, true, e => Number(e, "options") is int o ? (o & 0x1) != 0 : null),
+            Text("ReplicateFromDirectoryServer", "fromServer", true),
+            new PropertyDefinition("ReplicateToDirectoryServer", Array.Empty<string>(), true, e => ParentOf(e.DistinguishedName))
+            {
+                FilterNote = "it is the NTDS Settings object the connection lies under, not an attribute",
+            },
+            Def("ReplicationSchedule", new[] { "schedule" }, false, e => Schedule(e)),
+        }), container: ADContainer.Configuration, baseRdn: "CN=Sites");
+
     public static IEnumerable<ADType> All => new[]
     {
         Object, OrganizationalUnit, Group, Computer, User, ServiceAccount, FineGrainedPasswordPolicy, OptionalFeature, Trust,
+        ReplicationSite, ReplicationSubnet, ReplicationSiteLink, ReplicationSiteLinkBridge, ReplicationConnection,
     };
 
     private static ADType Build(string name, string[] chain, string objectClass, string filter, bool accountName,
                                 bool sid, string nameAttribute, IEnumerable<PropertyDefinition> properties,
-                                string accountSuffix = "", ADContainer container = ADContainer.Domain)
+                                string accountSuffix = "", ADContainer container = ADContainer.Domain,
+                                string baseRdn = "", string? companionRdn = null)
     {
         var typeNames = chain.Select(t => Ns + t).Concat(chain.Select(t => MsNs + t)).ToArray();
         return new ADType(name, typeNames, objectClass, filter, accountName, sid, nameAttribute, properties)
         {
             AccountSuffix = accountSuffix,
             Container = container,
+            BaseRdn = baseRdn,
+            CompanionRdn = companionRdn,
         };
+    }
+
+    // A property of a site read from its NTDS Site Settings object, in the
+    // default set; $null when the site has none.
+    private static PropertyDefinition Settings(string name, string attribute, Func<DirectoryEntry, object?> read) =>
+        new(name, new[] { attribute }, true, e => e.Companion is DirectoryEntry settings ? read(settings) : null)
+        {
+            OnCompanion = true,
+            FilterNote = "it is stored on the NTDS Site Settings object of the site, not on the site",
+        };
+
+    // A Boolean of a site that one bit of the options of its NTDS Site
+    // Settings object holds, set or clear when the property is $true.
+    private static PropertyDefinition SiteOption(string name, int bit, bool inverted) =>
+        Settings(name, "options", s => ((Number(s, "options") ?? 0) & bit) != 0 != inverted);
+
+    // The transport of a site link or a bridge: the container it lies in,
+    // CN=IP or CN=SMTP of the inter-site transports.
+    private static PropertyDefinition Transport() =>
+        new("InterSiteTransportProtocol", Array.Empty<string>(), false, e =>
+            RdnValue(ParentOf(e.DistinguishedName)).ToUpperInvariant() switch
+            {
+                "IP" => ADInterSiteTransportProtocolType.IP,
+                "SMTP" => ADInterSiteTransportProtocolType.SMTP,
+                _ => null,
+            })
+        {
+            FilterNote = "it is the transport container the object lies in, not an attribute",
+        };
+
+    // The SCHEDULE structure an object's schedule attribute holds.
+    private static object? Schedule(DirectoryEntry entry) =>
+        ActiveDirectorySchedule.FromBytes(entry.ValuesOf("schedule").FirstOrDefault() as byte[]);
+
+    private static int? Number(DirectoryEntry entry, string attribute) =>
+        int.TryParse(entry.FirstString(attribute), out int value) ? value : null;
+
+    // The distinguished name of an object's parent.
+    public static string ParentOf(string dn)
+    {
+        for (int i = 0; i < dn.Length; i++)
+        {
+            if (dn[i] == '\\')
+            {
+                i++;
+            }
+            else if (dn[i] == ',')
+            {
+                return dn.Substring(i + 1).TrimStart();
+            }
+        }
+        return "";
     }
 
     private static IEnumerable<PropertyDefinition> ObjectProperties(bool defaults)

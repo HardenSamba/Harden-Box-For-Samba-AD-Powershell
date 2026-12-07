@@ -61,6 +61,13 @@ PARTIAL = {
     "Set-ADDomainMode", "Set-ADForestMode", "Add-ADDomainControllerPasswordReplicationPolicy",
     "Remove-ADDomainControllerPasswordReplicationPolicy", "Get-ADDomainControllerPasswordReplicationPolicy",
     "Get-ADDomainControllerPasswordReplicationPolicyUsage", "Get-ADAccountResultantPasswordReplicationPolicy",
+    # Wave 4: topology.
+    "Get-ADReplicationSite", "New-ADReplicationSite", "Set-ADReplicationSite", "Remove-ADReplicationSite",
+    "Get-ADReplicationSiteLink", "New-ADReplicationSiteLink", "Set-ADReplicationSiteLink", "Remove-ADReplicationSiteLink",
+    "Get-ADReplicationSiteLinkBridge", "New-ADReplicationSiteLinkBridge", "Set-ADReplicationSiteLinkBridge",
+    "Remove-ADReplicationSiteLinkBridge", "Get-ADReplicationSubnet", "New-ADReplicationSubnet", "Set-ADReplicationSubnet",
+    "Remove-ADReplicationSubnet", "Get-ADReplicationConnection", "Set-ADReplicationConnection", "Move-ADDirectoryServer",
+    "Move-ADDirectoryServerOperationMasterRole",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.

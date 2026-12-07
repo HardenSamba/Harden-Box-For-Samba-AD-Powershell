@@ -84,7 +84,7 @@ derives from one of the hand-written bases:
 - `ADCmdlet`, the root: resolves the controller from `-Server` or its
   fallbacks, opens the session on first use, refuses `-AuthType Basic`, turns
   transport failures and SOAP faults into the module's exceptions, and gives
-  every failure the error identifier shape of the Windows module. The 102
+  every failure the error identifier shape of the Windows module. The 62
   cmdlets not implemented derive from it directly and stop in
   `ProcessRecord`, either with `NotImplementedException` or with
   `ADNotSupportedException`.
@@ -111,7 +111,13 @@ membership, and the other linked lists written the same way). Wave W3 adds
 `Cmdlets/ServiceAccountWriteCmdlets.cs` (managed service accounts and the
 computers that host them), `Cmdlets/DomainWriteCmdlets.cs` (the domain, the
 forest and their functional levels) and `Cmdlets/ReplicationPolicyCmdlets.cs`
-(the password replication policy of read-only controllers). All of them are
+(the password replication policy of read-only controllers). Wave W4 adds
+`Cmdlets/SiteCmdlets.cs` (sites, subnets, site links, bridges and connections,
+read and written) and `Cmdlets/ServerMoveCmdlets.cs` (a server moved between
+sites, and the operations master roles), over `ADCmdlet.Sites.cs` (the
+directory servers that parameters name, and a site's NTDS Site Settings
+object, which holds some of its properties: a type's companion object, read
+with it when one of those properties is shown). All of them are
 over `ADCmdlet.Writing.cs` (parameters and properties turned into
 attribute changes, account bits and descriptor edits applied to the object's
 current state, values encoded by syntax). The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
@@ -357,6 +363,8 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | Authentication is Negotiate/Kerberos only | `-AuthType Basic` raises `ADNotSupportedException` |
 | The `LdapSyntax` of an attribute comes from a fixed list of names in samba-adws, not from the schema: a Boolean attribute missing from it, such as `isCriticalSystemObject`, `msDS-ExpirePasswordsOnSmartCardOnlyAccounts` or `msDS-PasswordComplexityEnabled`, comes as `UnicodeString` (seen against 1.0.5) | The properties the module defines from such an attribute, such as the password policy flags, are read from their text as Booleans; the attribute itself named in `-Properties` stays text. A Windows client receives the same syntax |
 | The server's WCF binary encoding picks a record for each text from what the text looks like, which changes some values on the way: `TRUE` and `False` arrive as `true` and `false`, `01234` as `1234`, `1.50` as `1.5`, an upper-case GUID in lower case and `ab==` as `aQ==`, and a text such as `INFOS` makes the read fail with `could not convert string to float` (seen against 1.0.5 on a test user's `description`, which the directory held as written) | The module cannot restore what the encoding changed, and a Windows client receives the same values: the fix belongs to samba-adws. Writes are not affected |
+| The `MoveADOperationMasterRole` custom action ([MS-ADCAP] 3.4.4.6) never transfers a role through the rootDSE as the specification requires: it writes `fSMORoleOwner` of the role's object at once, whatever `Seize` says, for the first NTDS Settings object of the forest that has `options` rather than for its own controller, refuses a request without `OperationMasterRole` instead of taking `PDCEmulator`, answers without `WasSeized`, and makes no RID set for a seized RID master (read in the handler of 1.0.6) | `Move-ADDirectoryServerOperationMasterRole` does not use the action: it checks the roles as samba-tool does, raises `ADNotSupportedException` for a transfer, and with `-Force` seizes a role as `samba-tool fsmo seize --force` does, writing `fSMORoleOwner` through a `Put` to the target's own Web Services; see [Topology](cmdlets.md#topology) for what samba-adws would need |
+| `Put` takes the object reference as a distinguished name, so the rootDSE, `11111111-1111-1111-1111-111111111111` in [MS-ADDM], cannot be modified: no `becomeRidMaster` or other rootDSE operation can be sent that way either (read in 1.0.6) | Same as above |
 | A session with no request for 10 seconds is ended, with the enumerations it holds; 1.0.4 waits 5 minutes, and 1.0.5 makes it the setting `ADWS_IDLE_TIMEOUT` (300 seconds by default) | A read the ended session could not answer is sent again on a new channel, and a write on a channel idle for more than 5 seconds goes on a new one ([Session pooling](#session-pooling)); a search whose next page is asked for after the server has ended the session stops with `Invalid or expired enumeration context`, as the live tests with `-IdleSeconds 310` observed against 1.0.5 |
 
 ## Repository layout

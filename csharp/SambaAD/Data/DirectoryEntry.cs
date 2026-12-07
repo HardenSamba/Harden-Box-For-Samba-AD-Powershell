@@ -36,6 +36,10 @@ public sealed class DirectoryEntry
     public string ElementClass { get; }
     public IReadOnlyDictionary<string, DirectoryAttribute> Attributes { get; }
 
+    // An object read with this one whose attributes some of its properties
+    // come from, such as the NTDS Site Settings object of a site, or null.
+    public DirectoryEntry? Companion { get; private init; }
+
     private DirectoryEntry(string dn, string? reference, string? parent, string? rdn, string elementClass,
                            Dictionary<string, DirectoryAttribute> attributes)
     {
@@ -55,6 +59,14 @@ public sealed class DirectoryEntry
         Attributes.TryGetValue(name, out var attribute) ? attribute.Values : Array.Empty<object>();
 
     public string? FirstString(string name) => ValuesOf(name).FirstOrDefault() as string;
+
+    // This entry with the companion object given.
+    public DirectoryEntry WithCompanion(DirectoryEntry? companion) =>
+        new(DistinguishedName, ObjectReference, Parent, RelativeDistinguishedName, ElementClass,
+            new Dictionary<string, DirectoryAttribute>(Attributes, StringComparer.OrdinalIgnoreCase))
+        {
+            Companion = companion,
+        };
 
     // Reads one object element: an item of a Pull answer, or the body of a Get
     // answer, whose children are attributes in the addata namespace and the

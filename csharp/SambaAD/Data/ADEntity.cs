@@ -185,6 +185,7 @@ public class ADEntity
     private static object? CopyOf(object? value) => value switch
     {
         Array array => array.Clone(),
+        ActiveDirectorySchedule schedule => new ActiveDirectorySchedule(schedule),
         System.Collections.IList list when value.GetType().IsGenericType &&
                                            value.GetType().GetGenericTypeDefinition() == typeof(List<>) =>
             Activator.CreateInstance(value.GetType(), list),
@@ -199,13 +200,6 @@ public class ADEntity
             1 => decoded[0],
             _ => decoded.ToArray(),
         };
-}
-
-// A replication schedule of a site or a connection, as the Windows module's
-// ActiveDirectorySchedule carries it: seven days of 24 hours of four quarters.
-public sealed class ActiveDirectorySchedule
-{
-    public bool[,,] RawSchedule { get; set; } = new bool[7, 24, 4];
 }
 
 // A suggested value of a claim type or a resource property.

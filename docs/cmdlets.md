@@ -34,7 +34,7 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-69 cmdlets work: 24 reads and 45 writes.
+89 cmdlets work: 29 reads and 60 writes.
 
 The typed reads, with the Identity, Filter and LdapFilter parameter sets:
 
@@ -69,6 +69,23 @@ The other reads:
 | `Get-ADDomainControllerPasswordReplicationPolicyUsage` | `ADAccount` | `msDS-RevealedUsers` of that computer account, each account once, or with `-AuthenticatedAccounts` `msDS-AuthenticatedToAccountlist` |
 | `Get-ADAccountResultantPasswordReplicationPolicy` | `ADResultantPasswordReplicationPolicy` | the account's SID and `tokenGroups`, against the SIDs of the two lists |
 | `Search-ADAccount` | `ADAccount` | the user, computer and service accounts in the state a switch names |
+
+The topology reads, with the Identity and Filter parameter sets of the Windows
+cmdlets, which have no `-LDAPFilter`, `-SearchBase` or `-SearchScope`:
+
+| Cmdlet | Returns | Objects searched | Under |
+|---|---|---|---|
+| `Get-ADReplicationSite` | `ADReplicationSite` | `(objectClass=site)`, with the replication settings of each site's `CN=NTDS Site Settings` child | `CN=Sites` of the configuration partition |
+| `Get-ADReplicationSubnet` | `ADReplicationSubnet` | `(objectClass=subnet)` | `CN=Subnets,CN=Sites` |
+| `Get-ADReplicationSiteLink` | `ADReplicationSiteLink` | `(objectClass=siteLink)` | `CN=Inter-Site Transports,CN=Sites` |
+| `Get-ADReplicationSiteLinkBridge` | `ADReplicationSiteLinkBridge` | `(objectClass=siteLinkBridge)` | `CN=Inter-Site Transports,CN=Sites` |
+| `Get-ADReplicationConnection` | `ADReplicationConnection` | `(objectClass=nTDSConnection)` | `CN=Sites` |
+
+`-Identity` takes the object's distinguished name, GUID or name. Without
+`-Identity` or `-Filter`, `Get-ADReplicationSite` returns the site of the
+controller that `-Server` names, where the Windows cmdlet returns that of the
+computer it runs on, and `Get-ADReplicationConnection` returns every
+connection.
 
 Details that differ from a plain search:
 
@@ -136,8 +153,9 @@ are always lists.
 
 ### Writes
 
-45 cmdlets write; those of policies, service accounts and the domain are
-described [below](#policies-service-accounts-and-the-domain). Each resolves its
+60 cmdlets write; those of policies, service accounts and the domain are
+described [below](#policies-service-accounts-and-the-domain), and those of the
+topology [after them](#topology). Each resolves its
 identity as the reads do, then asks
 `ShouldProcess` with the object's distinguished name, so `-WhatIf` and
 `-Confirm` name the object as on Windows: the action is `New` (the name about
@@ -391,13 +409,161 @@ What these cmdlets do not do yet:
   when the caller is not allowed to retrieve that password: Samba refuses the
   search instead of leaving the attribute out.
 
+### Topology
+
+| Cmdlet | What is written |
+|---|---|
+| `New-ADReplicationSite` | Checked and created as `samba-tool sites create` does: the site under `CN=Sites` of the configuration partition, then its `CN=NTDS Site Settings` child (`nTDSSiteSettings`), then its `CN=Servers` child (`serversContainer`). The description and `ManagedBy` are written on the site; the thirteen Booleans, `InterSiteTopologyGenerator`, `ReplicationSchedule` and `UniversalGroupCachingRefreshSite` on the NTDS Site Settings object as it is created. Not protected from accidental deletion unless `-ProtectedFromAccidentalDeletion $true` |
+| `Set-ADReplicationSite` | The description, `ManagedBy`, protection and the `-Remove`, `-Add`, `-Replace` and `-Clear` tables on the site; the replication settings on its NTDS Site Settings object, `options` read and written back with only the bits named changed; with `-Instance`, the properties changed since the site was read |
+| `Remove-ADReplicationSite` | Checked as `samba-tool sites remove` does, then the site with its children in one tree delete |
+| `New-ADReplicationSubnet` | The subnet under `CN=Subnets,CN=Sites`, its site in `siteObject`, its location and description; the site checked as `samba-tool sites subnet create` checks it |
+| `Set-ADReplicationSubnet` | `-Site` checked as `samba-tool sites subnet set-site` checks it, `-Location`, `-Description` and the tables |
+| `Remove-ADReplicationSubnet` | The subnet, which must exist, as `samba-tool sites subnet remove` checks |
+| `New-ADReplicationSiteLink` | The link under `CN=IP,CN=Inter-Site Transports,CN=Sites`, or `CN=SMTP` with `-InterSiteTransportProtocol SMTP`; `siteList` the sites given, `cost` 100 and `replInterval` 180 unless `-Cost` and `-ReplicationFrequencyInMinutes` say otherwise, the values of the `DEFAULTIPSITELINK` of a new forest, and `schedule` |
+| `Set-ADReplicationSiteLink` | `cost`, `replInterval`, `schedule`, the description, and `siteList` through a table of `Add`, `Remove` and `Replace` whose values name sites |
+| `New-ADReplicationSiteLinkBridge`, `Set-ADReplicationSiteLinkBridge` | The bridge in the same transport containers, `siteLinkList` the links given, or a table that changes them |
+| `Remove-ADReplicationSiteLink`, `Remove-ADReplicationSiteLinkBridge` | The object |
+| `Set-ADReplicationConnection` | `fromServer`, the NTDS Settings object of the directory server `-ReplicateFromDirectoryServer` names, `schedule` and the tables |
+| `Move-ADDirectoryServer` | The server object, with its NTDS Settings object and connections, moved to the `CN=Servers` container of the site given; nothing when it is there already |
+| `Move-ADDirectoryServerOperationMasterRole` | With `-Force`, `fSMORoleOwner` of each role's object, set to the target's NTDS Settings object through the target's own Web Services; a role the target holds already is left as it is, and a transfer without `-Force` is refused (see below) |
+
+The rules of these cmdlets:
+
+- Sites and subnets are what `samba-tool sites` manages, so their writes
+  follow it, as the domain-wide settings follow samba-tool (see
+  [Policies, service accounts and the domain](#policies-service-accounts-and-the-domain)):
+  each refuses, before anything is written, what samba-tool refuses, and
+  writes through Web Services. The checks were read from `samba/sites.py`,
+  `samba/subnets.py` and `samba/netcmd/sites.py` of Samba 4.22:
+  - `New-ADReplicationSite` refuses a name that any site of the configuration
+    partition has, with an `ADIdentityAlreadyExistsException`: `A site with
+    the name Paris already exists in '<configuration partition>'; samba-tool
+    sites create refuses it.` samba-tool creates the site, its NTDS Site
+    Settings object and its Servers container in one transaction; Web
+    Services has none, so when the second or third cannot be made the site is
+    deleted again before the error is reported.
+  - `Remove-ADReplicationSite` refuses a site whose Servers container holds a
+    server object, with an `ADException`: `The site 'Paris' still has servers
+    in it (DC2); move them before removal, as samba-tool sites remove
+    requires.` As samba-tool, it does not look at subnets: those of the site
+    keep no site once it is gone.
+  - `New-ADReplicationSubnet` and `Set-ADReplicationSubnet -Site` need the
+    site to be one site of that name, and the subnet must exist for
+    `Set-ADReplicationSubnet` and `Remove-ADReplicationSubnet`: a missing one
+    is the `ADIdentityNotFoundException` of any identity not found. The
+    controller checks the name is a subnet, an `ADException` `An invalid dn
+    syntax has been specified.` otherwise, and refuses one that exists with
+    an `ADIdentityAlreadyExistsException`, as samba-tool relies on it to do.
+    samba-tool always takes a site for a new subnet; `-Site` may be left out,
+    as on Windows, and the subnet then has none.
+- No samba-tool command writes site links, bridges or connections, or moves a
+  server between sites, so those cmdlets have no samba-tool checks to follow.
+- A site's replication settings are those of its NTDS Site Settings object
+  ([MS-ADTS] 6.1.1.2.2.1.1): `InterSiteTopologyGenerator`
+  (`interSiteTopologyGenerator`), `ReplicationSchedule` (`schedule`),
+  `UniversalGroupCachingRefreshSite` (`msDS-Preferred-GC-Site`), and the
+  bits of `options`: `AutomaticTopologyGenerationEnabled` 0x1,
+  `TopologyCleanupEnabled` 0x2, `TopologyMinimumHopsEnabled` 0x4,
+  `TopologyDetectStaleEnabled` 0x8 and
+  `AutomaticInterSiteTopologyGenerationEnabled` 0x10, each `$true` when its
+  bit is clear, then `UniversalGroupCachingEnabled` 0x20,
+  `WindowsServer2003KCCBehaviorEnabled` 0x40,
+  `WindowsServer2000KCCISTGSelectionBehaviorEnabled` 0x80,
+  `WindowsServer2000BridgeheadSelectionMethodEnabled` 0x100,
+  `ScheduleHashingEnabled` 0x200 and `RedundantServerTopologyEnabled` 0x400,
+  each `$true` when its bit is set. `WindowsServer2003KCCIgnoreScheduleEnabled`
+  0x800 and `WindowsServer2003KCCSiteLinkBridgingEnabled` 0x1000 are not in
+  that table: their bits come from the public `ntdsapi.h`
+  (`NTDSSETTINGS_OPT_W2K3_IGNORE_SCHEDULES`, `_W2K3_BRIDGES_REQUIRED`), and
+  their polarity from the property names, not compared with a Windows
+  controller. A site without that object reads them as `$null`, and a write of
+  them stops with an `ADException` before anything is written.
+- `-InterSiteTopologyGenerator` and `-ReplicateFromDirectoryServer` take a
+  directory server by name, DNS host name, GUID, or the distinguished name of
+  its server object, NTDS Settings object or computer account, and write its
+  NTDS Settings object; a server object without one is not a directory server
+  and is an `ADIdentityNotFoundException`.
+- `ActiveDirectorySchedule` is `SambaAD.Management.ActiveDirectorySchedule`:
+  `RawSchedule`, seven days from Sunday by 24 hours by four quarters,
+  `ResetSchedule()`, `SetDailySchedule(from hour, from minute, to hour, to
+  minute)` and `SetSchedule(day or days, ...)`, with the `HourOfDay` and
+  `MinuteOfHour` enumerations, as Microsoft's example uses it:
+  `SetDailySchedule('Twenty', 'Zero', 'TwentyTwo', 'Thirty')` turns on
+  20:00 to 22:30, the end excluded, so the last quarter of a day, 23:45 to
+  24:00, is turned on through `RawSchedule[day, 23, 3]`. It is written as the SCHEDULE structure
+  of [MS-ADTS] (188 bytes, one byte an hour, the low four bits its quarters),
+  hours in UTC as the structure holds them; whether the Windows class shifts
+  them from local time has not been compared. Scripts written for Windows
+  build `System.DirectoryServices.ActiveDirectory.ActiveDirectorySchedule`,
+  which does not exist on Linux: they build the module's type instead.
+- `ReplicationSchedule`, `InterSiteTopologyGenerator` and the other values of
+  the NTDS Site Settings object, `InterSiteTransportProtocol` (the container
+  a link or bridge lies in) and `ReplicateToDirectoryServer` (the NTDS
+  Settings object a connection lies under) are not attributes of the object,
+  so `-Filter` refuses them with a `FilterException` that says so.
+  `AutoGenerated` is a test of bit 0x1 of the connection's `options`
+  (`NTDSCONN_OPT_IS_GENERATED`), and `ReplicateFromDirectoryServer` in a
+  filter takes a directory server by name, as Microsoft's example writes it,
+  as well as its NTDS Settings object.
+- `Move-ADDirectoryServerOperationMasterRole` checks the roles as
+  `samba-tool fsmo transfer` and `seize` check them: the object that carries
+  a role must exist, an `ADException` `The 'RIDMaster' role is not present in
+  this domain ...` otherwise; a role the target already holds is left as it
+  is; a role no controller holds cannot be transferred without `-Force`, an
+  `ADException`; a read-only controller holds no role, an
+  `ArgumentException`. The Windows module sends the `MoveADOperationMasterRole`
+  action of [MS-ADCAP] 3.4.4.6 to the Web Services of the controller that is
+  to hold the role, which transfers it through the rootDSE operation of
+  [MS-ADTS] 3.1.1.3.3 (`becomeRidMaster`, `becomePdc` and the others) and,
+  with `Seize` and only once a transfer has failed, writes `fSMORoleOwner`.
+  samba-adws up to 1.0.6 cannot transfer: its `Put` takes the object
+  reference as a distinguished name, so no rootDSE modify reaches the
+  directory, and its `MoveADOperationMasterRole` handler writes
+  `fSMORoleOwner` at once, whatever `Seize` says, for the first NTDS Settings
+  object of the forest rather than its own, so the module does not use it.
+  - Without `-Force`, a role that would move raises `ADNotSupportedException`
+    before anything is sent: run `samba-tool fsmo transfer --role=<role>` on
+    the controller that is to hold it.
+  - With `-Force`, the role is seized as `samba-tool fsmo seize --force`
+    seizes it: `fSMORoleOwner` of the role's object is replaced with the
+    target's NTDS Settings object, through a `Put` sent to the Web Services
+    of the target itself (samba-tool writes it on the controller that is to
+    hold the role), then read back there; a value that differs is an
+    `ADException`. Windows tries a transfer first; the module cannot, and
+    writes a warning when another controller holds the role. Each role asks
+    `ShouldProcess`. The target must run samba-adws.
+  - A RID master is seized only by a controller whose computer object has a
+    RID set (`rIDSetReferences`): `samba-tool fsmo seize --role=rid` makes a
+    missing one with `create_own_rid_set`, which allocates a RID pool and has
+    no ADWS operation, so the module raises `ADNotSupportedException`. A
+    controller joined to the domain normally has one.
+  - The DNS roles (`domaindns`, `forestdns`) are not operations master roles
+    of the Windows module; `samba-tool fsmo` moves them.
+
+What these cmdlets do not do yet:
+
+- No live test moves a role or a domain controller: the lab's one controller
+  holds every role, so only the roles already held, the refusals and
+  `-WhatIf` run. A seizure has not been run against a second controller.
+  The refusal of a role that would move follows from the code only.
+- `Set-ADReplicationConnection` is checked through its refusals only: a
+  single controller has no connection, and none is made to test it.
+- Protection of a site, a subnet, a link or a bridge is written as for other
+  objects, which denies the deletion of children on the container above it,
+  such as `CN=Sites`; the live tests leave it out so as not to change those
+  containers.
+- The default property sets of the topology objects come from Microsoft's
+  documentation and published output, not from a run against Windows; the
+  values of `WindowsServer2003KCCBehaviorEnabled` and the two bits above
+  0x400 have not been compared with one.
+
 Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 ## Not implemented and not supported
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 71 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 51 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
 whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
 yet.` They stop once their parameters are bound, before a server is named or
@@ -430,7 +596,10 @@ category `NotImplemented`, whose message gives the reason:
 
 The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Two parameters of
 implemented cmdlets raise the same exception: `-AuthType Basic` and
-`Get-ADObject -IncludeDeletedObjects`.
+`Get-ADObject -IncludeDeletedObjects`; and so does
+`Move-ADDirectoryServerOperationMasterRole` for a role to transfer without
+`-Force`, which samba-adws cannot transfer yet, and for a RID master seized by
+a controller without a RID set (see [Topology](#topology)).
 
 ## -Server
 
@@ -667,6 +836,11 @@ sets and property tables are in `csharp/SambaAD/Data/ADTypes.cs`.
 | `ADGroup` | DistinguishedName, GroupCategory, GroupScope, Name, ObjectClass, ObjectGUID, SamAccountName, SID |
 | `ADComputer` | DistinguishedName, DNSHostName, Enabled, Name, ObjectClass, ObjectGUID, SamAccountName, SID, UserPrincipalName |
 | `ADUser` | DistinguishedName, Enabled, GivenName, Name, ObjectClass, ObjectGUID, SamAccountName, SID, Surname, UserPrincipalName |
+| `ADReplicationSite` | AutomaticInterSiteTopologyGenerationEnabled, AutomaticTopologyGenerationEnabled, Description, DistinguishedName, InterSiteTopologyGenerator, ManagedBy, Name, ObjectClass, ObjectGUID, RedundantServerTopologyEnabled, ReplicationSchedule, ScheduleHashingEnabled, TopologyCleanupEnabled, TopologyDetectStaleEnabled, TopologyMinimumHopsEnabled, UniversalGroupCachingEnabled, UniversalGroupCachingRefreshSite, WindowsServer2000BridgeheadSelectionMethodEnabled, WindowsServer2000KCCISTGSelectionBehaviorEnabled, WindowsServer2003KCCBehaviorEnabled, WindowsServer2003KCCIgnoreScheduleEnabled, WindowsServer2003KCCSiteLinkBridgingEnabled |
+| `ADReplicationSubnet` | DistinguishedName, Location, Name, ObjectClass, ObjectGUID, Site |
+| `ADReplicationSiteLink` | Cost, DistinguishedName, Name, ObjectClass, ObjectGUID, ReplicationFrequencyInMinutes, SitesIncluded |
+| `ADReplicationSiteLinkBridge` | Description, DistinguishedName, Name, ObjectClass, ObjectGUID, SiteLinksIncluded |
+| `ADReplicationConnection` | AutoGenerated, DistinguishedName, Name, ObjectClass, ObjectGUID, ReplicateFromDirectoryServer, ReplicateToDirectoryServer |
 
 The other properties each type knows by its Windows name, read with
 `-Properties`:
@@ -679,6 +853,11 @@ The other properties each type knows by its Windows name, read with
 | `ADGroup` | Description, DisplayName, ManagedBy, Members (`member`), MemberOf, HomePage (`wWWHomePage`) |
 | `ADComputer`, `ADUser` | AccountExpirationDate (`accountExpires`), AccountLockoutTime (`lockoutTime`), AccountNotDelegated, BadLogonCount (`badPwdCount`), CannotChangePassword, Description, DisplayName, DoesNotRequirePreAuth, Enabled, HomePage, LastBadPasswordAttempt (`badPasswordTime`), LastLogonDate (`lastLogonTimestamp`), LockedOut, MemberOf, PasswordExpired, PasswordLastSet (`pwdLastSet`), PasswordNeverExpires, PasswordNotRequired, PrimaryGroup, ServicePrincipalNames (`servicePrincipalName`), SmartcardLogonRequired, TrustedForDelegation |
 | `ADComputer` | DNSHostName, UserPrincipalName, OperatingSystem, OperatingSystemVersion, OperatingSystemServicePack, Location, ManagedBy, IPv4Address |
+| `ADReplicationSite` | Description, ManagedBy, and from the NTDS Site Settings object InterSiteTopologyGenerator, ReplicationSchedule (`schedule`), UniversalGroupCachingRefreshSite (`msDS-Preferred-GC-Site`) and the Booleans of `options` (see [Topology](#topology)) |
+| `ADReplicationSubnet` | Location, Site (`siteObject`), Description |
+| `ADReplicationSiteLink` | Cost, ReplicationFrequencyInMinutes (`replInterval`), SitesIncluded (`siteList`), Description, InterSiteTransportProtocol (the container it lies in), ReplicationSchedule (`schedule`) |
+| `ADReplicationSiteLinkBridge` | Description, SiteLinksIncluded (`siteLinkList`), InterSiteTransportProtocol |
+| `ADReplicationConnection` | AutoGenerated (bit 0x1 of `options`), ReplicateFromDirectoryServer (`fromServer`), ReplicateToDirectoryServer (the NTDS Settings object above it), ReplicationSchedule (`schedule`) |
 | `ADUser` | GivenName, Surname (`sn`), UserPrincipalName, City (`l`), Company, Country (`c`), Department, Division, EmailAddress (`mail`), EmployeeID, EmployeeNumber, Fax (`facsimileTelephoneNumber`), HomeDirectory, HomeDrive, HomePhone, Initials, Manager, MobilePhone (`mobile`), Office (`physicalDeliveryOfficeName`), OfficePhone (`telephoneNumber`), Organization (`o`), OtherName (`middleName`), POBox (`postOfficeBox`), PostalCode, ProfilePath, ScriptPath, State (`st`), StreetAddress, Title, LogonWorkstations (`userWorkstations`) |
 
 `ProtectedFromAccidentalDeletion`, `CannotChangePassword`, `PrimaryGroup` and
@@ -853,7 +1032,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 | W1 | The core reads that remain | Done, except `Get-ADPrincipalGroupMembership -ResourceContextServer` |
 | W2 | The core writes | Done, with the limits listed under [Writes](#writes) |
 | W3 | Policies, service accounts and the domain | Done, with the limits listed under [Policies, service accounts and the domain](#policies-service-accounts-and-the-domain) |
-| W4 | Topology | |
+| W4 | Topology | Done, with the limits listed under [Topology](#topology); moving an operations master role waits for samba-adws |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | |
 | W6 | The Recycle Bin and deleted objects | Server work: the show-deleted control is ignored today |
 | W7 | Replication state | Data that Samba or the server does not expose yet |
