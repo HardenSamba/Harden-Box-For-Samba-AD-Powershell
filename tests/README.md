@@ -18,12 +18,20 @@ alias of `-Destination`. `test_filter.ps1` translates `-Filter` expressions into
 LDAP filters and compares each with the one expected: every operator, the
 precedence of `-not`, `-and` and `-or`, `$null`, escaping, Windows property names,
 the flag properties such as `Enabled`, variables, and the constructs refused.
-Neither contacts a server, writes anything or needs privileges. The package
-build runs both.
+`test_sddl.ps1` converts the 71 SDDL texts of `sddl_cases.tsv` into binary
+security descriptors and back, conditional ACEs included, and compares each
+with the bytes and the text Samba 4.22's own conversion gave for it
+(`samba.security.descriptor.from_sddl` and `as_sddl`, with the domain SID
+`S-1-5-21-1000-2000-3000`), including the device-relative expressions it
+refuses for the `AllowedToAuthenticateFrom` conditions; then it checks the
+suggested-values document of claim types and the four forms of
+transformation rules. None of them contacts a server, writes anything or needs
+privileges. The package build runs all three.
 
 ```bash
 pwsh -NoProfile -File tests/test_cmdlet_surface.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_filter.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
+pwsh -NoProfile -File tests/test_sddl.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 ```
 
 ## Installation
@@ -153,6 +161,28 @@ and seize nothing with `-Force -WhatIf`; and to a missing controller. No site, l
 subnet, server or role of the domain is written. With wave W4, a run against
 Samba AD 4.22.11 and samba-adws 1.0.6 reported 147 of 147 checks passed.
 
+Wave W5 adds the claims, central access and authentication policy objects of
+the Services container: claim types, resource properties, value types and
+lists, central access rules and policies, transformation policies,
+authentication policies and silos read, with their types and default property
+sets; claim types found by display name, ID and GUID and by value type in a
+filter; value types by value type, and resource properties by the value type
+they link to, named or by distinguished name. The built-in objects are only
+read. The writes are refused before anything is sent, with `-WhatIf` as
+well: a claim type's display name taken, a missing attribute or class, an
+attribute of no claim syntax, a single-valued attribute made multi-valued, an
+ID not of the form, a value type `Invalid`, as samba-tool refuses them; a
+resource property of a missing value type or an ID not of the form; a missing
+list; SDDL that does not convert, a condition that is not one, and rules that
+would end their CDATA section; a policy's TGT lifetime under 45 minutes, a
+device-relative expression where the device signs in, and a silo of a missing
+policy, as samba-tool refuses them; silo access and assignment of a missing
+silo or account, naming no account that exists; transformation links of a
+missing trust, so that no trust is modified; and
+`Show-ADAuthenticationPolicyExpression`, which is not supported. With wave W5,
+a run against Samba AD 4.22.11 and samba-adws 1.0.6 reported 186 of 186
+checks passed.
+
 `-IdleSeconds` adds two checks after a pause that long, which must be longer
 than the server keeps an idle session: `-IdleSeconds 310` for samba-adws 1.0.4,
 or 1.0.5 left at its default `ADWS_IDLE_TIMEOUT`, which end a session after 5
@@ -224,6 +254,34 @@ moved between its sites, a site that holds it refused removal, as samba-tool
 refuses it, and a site removed with its tree, which leaves its subnet without
 a site. A run against Samba AD 4.22.11 and samba-adws 1.0.6 reported 131 of
 131 checks passed.
+
+With wave W5 it also writes claims, central access and authentication policy
+objects in the Services container of the configuration partition, named or
+displayed as `SambaAD-Test-*`. It refuses to start if any of them exists, and
+removes them at the end whatever happened, unprotecting them first where they
+are; it writes no other object of the Services container, and leaves the
+containers above them as they are. Only a user and a computer it creates under
+`OU=SambaAD-Test` are granted access to the silo or assigned one, and they
+are unassigned and revoked before anything is removed. It checks claim types
+from an attribute, as samba-tool makes them (ID, value type,
+single-valuedness, description), from a certificate OID and for a
+transformation policy, a display name taken, `-WhatIf`, suggested values
+written, read and cleared, the display name and source changed, a source of
+another single-valuedness and a certificate source refused, single-valuedness
+refused through `-Instance`, and filters; resource properties with a
+generated and a given ID, their value type back link, list members added and
+removed, and a value type refused through `-Instance`; central access rules
+with their permissions and condition, and policies with distinct policy IDs
+and members; the four forms of transformation rules and `-Rule`; an
+authentication policy with its TGT lifetimes and conditions, its name taken,
+`Enforce`, `RollingNTLMSecret`, NTLM and a condition cleared, filters, and a
+lifetime refused; a protected policy refused removal, by `Remove-ADObject` too, with its container left
+as it was; and a silo with its policies, its name taken, access granted to
+the user and the computer and granted twice refused, the user assigned the
+silo and a policy, the back links, an account assigned without being a member
+warned of, access revoked twice refused, `Set-ADAuthenticationPolicySilo`, a
+filter, and a back link refused. A run against Samba AD 4.22.11 and
+samba-adws 1.0.6 reported 186 of 186 checks passed.
 
 `-IdleSeconds`, as for `test_live.ps1`, adds a
 check that writes after such a pause reconnect by themselves; with

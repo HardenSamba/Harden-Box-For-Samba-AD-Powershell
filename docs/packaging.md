@@ -105,8 +105,8 @@ cache and the .NET home inside the build tree. The copy starts without them, so
 every package build downloads the reference packages from nuget.org and fails
 without access to it.
 
-The build then runs the offline tests, `tests/test_cmdlet_surface.ps1` and
-`tests/test_filter.ps1`, against the built module, unless
+The build then runs the offline tests, `tests/test_cmdlet_surface.ps1`,
+`tests/test_filter.ps1` and `tests/test_sddl.ps1`, against the built module, unless
 `DEB_BUILD_OPTIONS=nocheck` is set. When `pwsh` is not installed it says so and
 skips them; `powershell` is a build dependency only for them, which the
 `<!nocheck>` profile marks.
@@ -426,8 +426,8 @@ PowerShell by the documented steps above, then:
    what is committed, so `csharp/SambaAD/Generated/` cannot drift from
    `csharp/codegen/cmdlets.json`;
 2. builds the module with `tools/build_module.sh`;
-3. runs `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1` and
-   `tests/test_install.ps1`.
+3. runs `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1`,
+   `tests/test_sddl.ps1` and `tests/test_install.ps1`.
 
 The `windows` job, on `windows-latest`, installs the .NET 8 SDK, builds the
 module and runs `tests/test_cmdlet_surface.ps1` and `tests/test_install.ps1`,

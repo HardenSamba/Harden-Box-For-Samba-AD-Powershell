@@ -117,7 +117,14 @@ read and written) and `Cmdlets/ServerMoveCmdlets.cs` (a server moved between
 sites, and the operations master roles), over `ADCmdlet.Sites.cs` (the
 directory servers that parameters name, and a site's NTDS Site Settings
 object, which holds some of its properties: a type's companion object, read
-with it when one of those properties is shown). All of them are
+with it when one of those properties is shown). Wave W5 adds
+`Cmdlets/ClaimCmdlets.cs` (claim types, resource properties, their value
+types and lists, claims transformation policies and their links to trusts),
+`Cmdlets/AccessPolicyCmdlets.cs` (central access rules and policies) and
+`Cmdlets/AuthenticationPolicyCmdlets.cs` (authentication policies and silos,
+silo access and assignment), over `ADCmdlet.Services.cs` (the properties,
+filters and Get-, New-, Set- and Remove- flows these objects of the Services
+container share). All of them are
 over `ADCmdlet.Writing.cs` (parameters and properties turned into
 attribute changes, account bits and descriptor edits applied to the object's
 current state, values encoded by syntax). The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
@@ -228,8 +235,13 @@ implemented object types: their LDAP class filter, the identity forms they
 accept, and their properties with the attributes behind each and whether it is
 in the default set. `ADEntity` is the root of the object types, both an
 identity a caller gives and an object a cmdlet returns. `SecurityIdentifier`
-is a portable SID type, since .NET's exists only on Windows. `Exceptions.cs`
-holds the module's exceptions. [cmdlets.md](cmdlets.md) describes the values,
+is a portable SID type, since .NET's exists only on Windows. `Sddl` converts
+SDDL text to a binary security descriptor and back, conditional ACEs
+included, as Samba's `security.descriptor.from_sddl` and `as_sddl` do, for
+the conditions of authentication policies and the permissions of central
+access rules; `ClaimDocuments` reads and writes the XML documents of
+suggested values and transformation rules. `Exceptions.cs` holds the module's
+exceptions. [cmdlets.md](cmdlets.md) describes the values,
 objects and errors a caller sees.
 
 ### Query
@@ -364,6 +376,10 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | The `LdapSyntax` of an attribute comes from a fixed list of names in samba-adws, not from the schema: a Boolean attribute missing from it, such as `isCriticalSystemObject`, `msDS-ExpirePasswordsOnSmartCardOnlyAccounts` or `msDS-PasswordComplexityEnabled`, comes as `UnicodeString` (seen against 1.0.5) | The properties the module defines from such an attribute, such as the password policy flags, are read from their text as Booleans; the attribute itself named in `-Properties` stays text. A Windows client receives the same syntax |
 | The server's WCF binary encoding picks a record for each text from what the text looks like, which changes some values on the way: `TRUE` and `False` arrive as `true` and `false`, `01234` as `1234`, `1.50` as `1.5`, an upper-case GUID in lower case and `ab==` as `aQ==`, and a text such as `INFOS` makes the read fail with `could not convert string to float` (seen against 1.0.5 on a test user's `description`, which the directory held as written) | The module cannot restore what the encoding changed, and a Windows client receives the same values: the fix belongs to samba-adws. Writes are not affected |
 | The `MoveADOperationMasterRole` custom action ([MS-ADCAP] 3.4.4.6) never transfers a role through the rootDSE as the specification requires: it writes `fSMORoleOwner` of the role's object at once, whatever `Seize` says, for the first NTDS Settings object of the forest that has `options` rather than for its own controller, refuses a request without `OperationMasterRole` instead of taking `PDCEmulator`, answers without `WasSeized`, and makes no RID set for a seized RID master (read in the handler of 1.0.6) | `Move-ADDirectoryServerOperationMasterRole` does not use the action: it checks the roles as samba-tool does, raises `ADNotSupportedException` for a transfer, and with `-Force` seizes a role as `samba-tool fsmo seize --force` does, writing `fSMORoleOwner` through a `Put` to the target's own Web Services; see [Topology](cmdlets.md#topology) for what samba-adws would need |
+| A security descriptor attribute such as `msDS-UserAllowedToAuthenticateFrom` written as SDDL text is stored as those bytes, not converted (seen against 1.0.6) | The module converts the SDDL of an authentication policy to the binary descriptor itself, as samba-tool does before writing, and converts it back to text on reading |
+| Samba stores `msDS-TransformationRules` as written and makes no `msDS-TransformationRulesCompiled`; it makes no `msAuthz-CentralAccessPolicyID` for a new central access policy (seen on Samba 4.22) | The rules are not checked against [MS-CTA] (see [cmdlets.md](cmdlets.md#claims-central-access-and-authentication-policies)); `New-ADCentralAccessPolicy` makes the ID |
+| `msDS-ClaimValueType`, `msDS-ClaimIsSingleValued` and `msDS-ValueTypeReference` are system-only: they can be written when the object is created, and a later change is refused with `A constraint violation occurred.` | The `Set-` cmdlets refuse those properties before anything is sent, saying why |
+| An object whose descriptor denies Everyone Delete and Delete Subtree, samba-tool's protection, is still deleted for an account that may delete the children of its container, as [MS-ADTS] allows either right | The `Remove-` cmdlets of claims, central access and authentication policy objects refuse a protected object themselves, rather than deny Delete Child on the shared built-in containers |
 | `Put` takes the object reference as a distinguished name, so the rootDSE, `11111111-1111-1111-1111-111111111111` in [MS-ADDM], cannot be modified: no `becomeRidMaster` or other rootDSE operation can be sent that way either (read in 1.0.6) | Same as above |
 | A session with no request for 10 seconds is ended, with the enumerations it holds; 1.0.4 waits 5 minutes, and 1.0.5 makes it the setting `ADWS_IDLE_TIMEOUT` (300 seconds by default) | A read the ended session could not answer is sent again on a new channel, and a write on a channel idle for more than 5 seconds goes on a new one ([Session pooling](#session-pooling)); a search whose next page is asked for after the server has ended the session stops with `Invalid or expired enumeration context`, as the live tests with `-IdleSeconds 310` observed against 1.0.5 |
 

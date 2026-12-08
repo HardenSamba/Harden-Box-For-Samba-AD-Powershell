@@ -149,6 +149,15 @@ public abstract partial class ADCmdlet
         public bool? GroupSecurity { get; set; }
         public bool? ChangePasswordAtLogon { get; set; }
 
+        // The properties the cmdlet resolves itself once the plan is built,
+        // such as the source of a claim type, by name.
+        public Dictionary<string, object?> Special { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        // Whether protecting the object leaves its parent as it is, as
+        // samba-tool protects the objects of the Services container: only
+        // their own DACL is changed.
+        public bool LeaveParent { get; set; }
+
         public bool TouchesAccountControl => UacSet != 0 || UacClear != 0;
 
         public void Replace(string attribute, IReadOnlyList<DirectoryValue> values) =>
@@ -170,7 +179,7 @@ public abstract partial class ADCmdlet
 
         public bool IsEmpty => Changes.Count == 0 && !TouchesAccountControl && Protect == null && CannotChangePassword == null &&
                                EncryptionTypes == null && CompoundIdentity == null && GroupScopeBits == null &&
-                               GroupSecurity == null && ChangePasswordAtLogon == null;
+                               GroupSecurity == null && ChangePasswordAtLogon == null && Special.Count == 0;
     }
 
     protected bool Bound(string name) => MyInvocation.BoundParameters.ContainsKey(name);
@@ -345,6 +354,10 @@ public abstract partial class ADCmdlet
             }
             object? value = Unwrap(raw);
             if (type == ADTypes.FineGrainedPasswordPolicy && ApplyPolicyProperty(plan, name, value))
+            {
+                continue;
+            }
+            if (IsServicesType(type) && ApplyServicesProperty(plan, type, name, value))
             {
                 continue;
             }
@@ -851,7 +864,7 @@ public abstract partial class ADCmdlet
         {
             Directory(c => { c.Modify(dn, changes); return 0; });
         }
-        if (plan.Protect == true)
+        if (plan.Protect == true && !plan.LeaveParent)
         {
             ProtectParent(dn);
         }

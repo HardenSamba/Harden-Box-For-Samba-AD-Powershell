@@ -131,6 +131,10 @@ public abstract partial class ADCmdlet
             {
                 made.SetValue(name, trustees.Select(PrincipalNameOf).ToList());
             }
+            else if (value is StoredDescriptor descriptor)
+            {
+                made.SetValue(name, DescriptorText(descriptor.Bytes));
+            }
         }
         return made;
     }
@@ -143,6 +147,30 @@ public abstract partial class ADCmdlet
             .Where(p => p.OnCompanion && (all || p.IsDefault || requested.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
             .SelectMany(p => p.Attributes).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return attributes.Count == 0 ? null : ReadEntry(type.CompanionRdn + "," + distinguishedName, attributes);
+    }
+
+    // The SID of the domain of the controller, which the SID aliases of SDDL
+    // such as DA are relative to, read once per controller.
+    protected SecurityIdentifier DomainSid => DomainSids.GetOrAdd(ControllerName.Host + "|" + ControllerName.Instance, _ =>
+        SidOf(ReadEntry(DefaultNamingContext, new[] { "objectSid" }) ??
+              throw new ADIdentityNotFoundException($"Cannot read the domain '{DefaultNamingContext}'."), "objectSid")
+        ?? throw new ADException($"The domain '{DefaultNamingContext}' has no SID."));
+
+    private static readonly ConcurrentDictionary<string, SecurityIdentifier> DomainSids = new(StringComparer.OrdinalIgnoreCase);
+
+    // A security descriptor as its SDDL text, written as Samba writes it; one
+    // the module cannot write as text is left as its bytes.
+    private object DescriptorText(byte[] bytes)
+    {
+        try
+        {
+            return Sddl.ToText(bytes, DomainSid);
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException or IndexOutOfRangeException or
+                                                  InvalidOperationException)
+        {
+            return bytes;
+        }
     }
 
     // The distinguished name of the object of the domain that holds a SID,
@@ -199,6 +227,11 @@ public abstract partial class ADCmdlet
                 ? $"(|(sAMAccountName={name})(sAMAccountName={name}{type.AccountSuffix}))"
                 : $"(sAMAccountName={name})";
             filter = $"(&{type.ClassFilter}{names})";
+        }
+        else if (type.DisplayNameIdentity)
+        {
+            string name = LdapEscape.Value(identity.IdentityText);
+            filter = $"(&{type.ClassFilter}(|({type.NameAttribute}={name})(displayName={name})))";
         }
         else
         {

@@ -17,14 +17,14 @@ public enum ADAuthType
 
 public enum ADClaimValueType
 {
-    Boolean = 0,
-    FQBN = 1,
-    Int64 = 2,
-    Invalid = 3,
-    OctetString = 4,
+    Boolean = 6,
+    FQBN = 4,
+    Int64 = 1,
+    Invalid = 0,
+    OctetString = 16,
     SID = 5,
-    String = 6,
-    UInt64 = 7,
+    String = 3,
+    UInt64 = 2,
 }
 
 public enum ADCurrentDomainType
