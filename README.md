@@ -130,7 +130,7 @@ What is in this repository today:
 | 38 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount`, the password replication policy, the sites, subnets, site links, bridges and connections, and the claim types, resource properties, central access rules and policies, transformation policies, authentication policies and silos; 93 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels, the password replication policy, the sites, subnets, site links, bridges and connections, a server moved between sites, and the claims, central access and authentication policy objects with silo access and assignment | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any run on Windows |
-| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; release 0.3.0, published in a signed APT archive and on the PowerShell Gallery | The package in the ecosystem's archive, `hardensamba-apt` |
+| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; releases since 0.3.0, published in a signed APT archive and on the PowerShell Gallery; this version is 0.4.0 | The package in the ecosystem's archive, `hardensamba-apt` |
 | A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
 | `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
 
@@ -270,7 +270,7 @@ sudo apt install samba-powershell
 
 The archive is signed by the key `7BC6EBCAB158C158AFCE97D2EB2B7A8C386D7A61`.
 
-The package, `samba-powershell` 0.3.0-1, is `Architecture: all`. It depends on
+The package, `samba-powershell` 0.4.0-1, is `Architecture: all`. It depends on
 `powershell (>= 7.4)` and `libgssapi-krb5-2`, and recommends `krb5-user`. It
 installs `SambaAD.dll` and `SambaAD.psd1` under
 `/usr/share/samba-powershell/Modules/SambaAD`, and its `postinst` links

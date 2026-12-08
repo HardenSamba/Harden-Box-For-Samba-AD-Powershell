@@ -1,6 +1,6 @@
 @{
     RootModule = 'SambaAD.dll'
-    ModuleVersion = '0.3.0'
+    ModuleVersion = '0.4.0'
     GUID = 'c2b3a8f4-5d61-4c35-9a9e-6c2c8f0b7e11'
     Author = 'HardenSamba'
     CompanyName = 'HardenSamba'

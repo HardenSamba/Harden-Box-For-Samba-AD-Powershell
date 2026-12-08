@@ -1,3 +1,36 @@
+samba-powershell (0.4.0-1) unstable; urgency=medium
+
+  * Implement 62 more cmdlets: 38 cmdlets now read the directory and 93
+    write it. 9 are not implemented yet, and 11 cannot be backed by a Samba
+    controller and say so.
+  * Sites and replication topology: Get-, New-, Set- and Remove- for
+    sites, subnets, site links and site link bridges, Get- and
+    Set-ADReplicationConnection, and Move-ADDirectoryServer. Sites are
+    created and removed as "samba-tool sites create" and "remove" do, with
+    their NTDS Site Settings and Servers children; a site's replication
+    settings and schedule are read and written on its NTDS Site Settings.
+  * Move-ADDirectoryServerOperationMasterRole: with -Force, a role is
+    seized as "samba-tool fsmo seize --force" seizes it. A transfer
+    without -Force raises ADNotSupportedException, since samba-adws up to
+    1.0.6 cannot send the rootDSE operation it needs.
+  * Claims and central access: claim types, claims transformation policies
+    and their links on trusts, resource properties, their value types and
+    lists, central access rules and policies. Claim types are checked and
+    named as "samba-tool domain claim claim-type create" does.
+  * Authentication policies and silos, silo access and the silo and policy
+    assigned to an account, with the checks of "samba-tool domain auth" and
+    "samba-tool user auth silo". The policy conditions are SDDL, converted
+    to the binary security descriptor the directory stores and read back
+    as text, conditional ACEs included.
+  * Refuse to remove an object of the Services container that is
+    protected from accidental deletion, since the directory lets an account
+    that may delete the container's children delete it.
+  * Raise FilterException for a property that cannot be used in a filter.
+  * Show-ADAuthenticationPolicyExpression raises ADNotSupportedException:
+    it opens a Windows dialog box.
+
+ -- CaracalC <martin.ptit@gmail.com>  Tue, 08 Dec 2026 17:48:24 +0100
+
 samba-powershell (0.3.0-1) unstable; urgency=medium
 
   * Rewrite the module as a compiled PowerShell module that talks to the
