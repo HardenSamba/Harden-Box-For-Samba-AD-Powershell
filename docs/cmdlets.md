@@ -34,7 +34,7 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-89 cmdlets work: 29 reads and 60 writes.
+131 cmdlets work: 38 reads and 93 writes.
 
 The typed reads, with the Identity, Filter and LdapFilter parameter sets:
 
@@ -153,9 +153,10 @@ are always lists.
 
 ### Writes
 
-60 cmdlets write; those of policies, service accounts and the domain are
-described [below](#policies-service-accounts-and-the-domain), and those of the
-topology [after them](#topology). Each resolves its
+93 cmdlets write; those of policies, service accounts and the domain are
+described [below](#policies-service-accounts-and-the-domain), those of the
+topology [after them](#topology), and those of claims, central access and
+authentication policies [last](#claims-central-access-and-authentication-policies). Each resolves its
 identity as the reads do, then asks
 `ShouldProcess` with the object's distinguished name, so `-WhatIf` and
 `-Confirm` name the object as on Windows: the action is `New` (the name about
@@ -557,24 +558,277 @@ What these cmdlets do not do yet:
   values of `WindowsServer2003KCCBehaviorEnabled` and the two bits above
   0x400 have not been compared with one.
 
+### Claims, central access and authentication policies
+
+These objects live in the Services container of the configuration partition:
+claim types, resource properties, their value types and lists, central access
+rules and policies and claims transformation policies under
+`CN=Claims Configuration,CN=Services`, authentication policies and silos under
+`CN=AuthN Policy Configuration,CN=Services`. Samba AD 4.22 has their schema,
+and its KDC applies authentication policies and silos at the 2016 functional
+level.
+
+The reads take the Identity and Filter parameter sets and `-LDAPFilter`, with
+`-ResultPageSize` and `-ResultSetSize` where the Windows cmdlet has them; none
+has `-SearchBase` or `-SearchScope`:
+
+| Cmdlet | Returns | Objects searched | Under |
+|---|---|---|---|
+| `Get-ADClaimType` | `ADClaimType` | `(objectClass=msDS-ClaimType)` | `CN=Claim Types` |
+| `Get-ADResourceProperty` | `ADResourceProperty` | `(objectClass=msDS-ResourceProperty)` | `CN=Resource Properties` |
+| `Get-ADResourcePropertyValueType` | `ADResourcePropertyValueType` | `(objectClass=msDS-ValueType)` | `CN=Value Types` |
+| `Get-ADResourcePropertyList` | `ADResourcePropertyList` | `(objectClass=msDS-ResourcePropertyList)` | `CN=Resource Property Lists` |
+| `Get-ADClaimTransformPolicy` | `ADClaimTransformPolicy` | `(objectClass=msDS-ClaimsTransformationPolicyType)` | `CN=Claims Transformation Policies` |
+| `Get-ADCentralAccessRule` | `ADCentralAccessRule` | `(objectClass=msAuthz-CentralAccessRule)` | `CN=Central Access Rules` |
+| `Get-ADCentralAccessPolicy` | `ADCentralAccessPolicy` | `(objectClass=msAuthz-CentralAccessPolicy)` | `CN=Central Access Policies` |
+| `Get-ADAuthenticationPolicy` | `ADAuthenticationPolicy` | `(objectClass=msDS-AuthNPolicy)` | `CN=AuthN Policies` |
+| `Get-ADAuthenticationPolicySilo` | `ADAuthenticationPolicySilo` | `(objectClass=msDS-AuthNPolicySilo)` | `CN=AuthN Silos` |
+
+`-Identity` takes the distinguished name, GUID or name, and for claim types,
+resource properties and value types the display name too, as Microsoft's
+examples name them (`Get-ADClaimType Title`). In `-Filter`, a property that
+links to another object takes its name as well as its distinguished name
+(`SharesValuesWith -eq 'Country'`, `UserAuthenticationPolicy -eq 'Tier0'`,
+`SourceAttribute -eq 'title'`); `ValueType` and `RollingNTLMSecret` take the
+names of their enumerations, and the TGT lifetimes minutes. `Rule` and the
+`AllowedToAuthenticate` conditions are kept in documents and descriptors that
+LDAP cannot compare, and are refused in `-Filter`.
+
+On reading:
+
+- `SuggestedValues` are the items of the `msDS-ClaimPossibleValues` document,
+  each an `ADSuggestedValueEntry` of `Value`, `DisplayName` and
+  `Description`.
+- `Rule` is the text of the `Rules` element of the `msDS-TransformationRules`
+  document.
+- The `AllowedToAuthenticateFrom` and `AllowedToAuthenticateTo` conditions of
+  a policy are binary security descriptors, returned as SDDL text converted
+  with the domain's SID as Samba renders it, every operation of a condition in
+  parentheses: `O:SYG:SYD:(XA;OICI;CR;;;WD;(Member_of_any {SID(AU)}))`.
+  The attribute itself named in `-Properties` stays bytes.
+- The TGT lifetimes are minutes, from the 100-nanosecond counts stored.
+- `PolicyID` is a `SecurityIdentifier`.
+
+The writes:
+
+| Cmdlet | What is written |
+|---|---|
+| `New-ADClaimType` | `msDS-ClaimType` under `CN=Claim Types`, named by its ID; from an attribute (`-SourceAttribute`), a certificate OID (`-SourceOID`) or for a transformation policy to issue (`-SourceTransformPolicy -ValueType`), with the checks of `samba-tool domain claim claim-type create` below |
+| `Set-ADClaimType` | The display name, checked unused, the description, `Enabled`, `RestrictValues`, `SuggestedValues`, `AppliesToClasses`, the source, and the tables |
+| `Remove-ADClaimType` | The object; `-Force` asks no confirmation |
+| `New-ADResourceProperty`, `Set-ADResourceProperty`, `Remove-ADResourceProperty` | `msDS-ResourceProperty` under `CN=Resource Properties`, named by its ID; its value type set once, at creation |
+| `New-ADResourcePropertyList`, `Set-ADResourcePropertyList`, `Remove-ADResourcePropertyList` | `msDS-ResourcePropertyList` under `CN=Resource Property Lists` |
+| `Add-ADResourcePropertyListMember`, `Remove-ADResourcePropertyListMember` | `msDS-MembersOfResourcePropertyList`, only the resource properties that change |
+| `New-ADCentralAccessRule`, `Set-ADCentralAccessRule`, `Remove-ADCentralAccessRule` | `msAuthz-CentralAccessRule` under `CN=Central Access Rules`: `CurrentAcl` (`msAuthz-EffectiveSecurityPolicy`), `ProposedAcl` (`msAuthz-ProposedSecurityPolicy`) and `ResourceCondition` (`msAuthz-ResourceCondition`), each checked and stored as the text given |
+| `New-ADCentralAccessPolicy`, `Set-ADCentralAccessPolicy`, `Remove-ADCentralAccessPolicy` | `msAuthz-CentralAccessPolicy` under `CN=Central Access Policies`, with a new `msAuthz-CentralAccessPolicyID` |
+| `Add-ADCentralAccessPolicyMember`, `Remove-ADCentralAccessPolicyMember` | `msAuthz-MemberRulesInCentralAccessPolicy`, only the rules that change |
+| `New-ADClaimTransformPolicy`, `Set-ADClaimTransformPolicy`, `Remove-ADClaimTransformPolicy` | `msDS-ClaimsTransformationPolicyType` under `CN=Claims Transformation Policies`; the rules in `msDS-TransformationRules` |
+| `Set-ADClaimTransformLink`, `Clear-ADClaimTransformLink` | The policy applied to the claims that cross a trust, on its `trustedDomain` object |
+| `New-ADAuthenticationPolicy`, `Set-ADAuthenticationPolicy`, `Remove-ADAuthenticationPolicy` | `msDS-AuthNPolicy` under `CN=AuthN Policies`, with the checks of `samba-tool domain auth policy` below |
+| `New-ADAuthenticationPolicySilo`, `Set-ADAuthenticationPolicySilo`, `Remove-ADAuthenticationPolicySilo` | `msDS-AuthNPolicySilo` under `CN=AuthN Silos`, with the checks of `samba-tool domain auth silo` below |
+| `Grant-ADAuthenticationPolicySiloAccess`, `Revoke-ADAuthenticationPolicySiloAccess` | One account added to or deleted from `msDS-AuthNPolicySiloMembers` |
+| `Set-ADAccountAuthenticationPolicySilo` | `msDS-AssignedAuthNPolicySilo` and `msDS-AssignedAuthNPolicy` of the account; `$null` clears either |
+
+Claim types, authentication policies and silos are what `samba-tool domain
+claim claim-type`, `samba-tool domain auth policy`, `samba-tool domain auth
+silo` and `samba-tool user auth silo` manage, so their writes refuse, before
+anything is written, what samba-tool refuses, and write through Web Services.
+The checks were read from `samba/netcmd/domain/claim/claim_type.py`,
+`samba/netcmd/domain/auth/policy/policy.py`,
+`samba/netcmd/domain/auth/silo/silo.py` and `member.py`,
+`samba/netcmd/user/auth/silo.py`, and the models of `samba/domain/models/`
+(`claim_type.py`, `value_type.py`, `auth_policy.py`, `auth_silo.py`,
+`model.py`) of Samba 4.22:
+
+- **Claim types.**
+  - A display name is used by one claim type only:
+    `ADIdentityAlreadyExistsException` `Claim type Title already exists.`,
+    for `New-ADClaimType` and for `Set-ADClaimType -DisplayName`.
+  - The attribute of `-SourceAttribute` and the classes of `-AppliesToClasses`
+    are found by `lDAPDisplayName` or distinguished name in the schema:
+    `Could not locate title2 in attribute schema.`, `Could not locate
+    person2 in class schema.`
+  - The value type comes from the attribute's syntax, through samba-tool's
+    table: Object(DS-DN) 2.5.5.1, String(Object-Identifier) 2.5.5.2,
+    String(Unicode) 2.5.5.12 and String(NT-Sec-Desc) 2.5.5.15 give
+    `MS-DS-Text`; Boolean 2.5.5.8 `MS-DS-YesNo`; Integer 2.5.5.9 and
+    LargeInteger 2.5.5.16 `MS-DS-Number`; `msDS-ClaimValueType` is then read
+    from that object under `CN=Value Types`. Another syntax is an
+    `ArgumentException` `Unable to process attribute syntax 2.5.5.17`, and a
+    missing value type object `Could not find claim value type for title.`
+  - `msDS-ClaimIsSingleValued` is the attribute's `isSingleValued`; an
+    `-IsSingleValued` that says otherwise is refused rather than ignored.
+  - Without `-ID`, the ID is `ad://ext/<display name>:<16 random lower-case
+    hexadecimal digits>`, as samba-tool makes it. The ID is the claim type's
+    `cn`, of 64 characters at most, so a display name longer than 38
+    characters needs an `-ID`; it is refused before anything is sent.
+  - Without `-Description`, the description is the attribute's
+    `adminDescription`, or else the display name.
+  - `msDS-ClaimSourceType` is `AD`, `msDS-ClaimIsValueSpaceRestricted`
+    `FALSE` unless `-RestrictValues`, `Enabled` `TRUE` unless `-Enabled
+    $false`.
+  - samba-tool requires `--class`; the Windows cmdlet does not, so
+    `-AppliesToClasses` stays optional.
+- **Authentication policies.**
+  - A name is used by one policy only: `Authentication policy Tier0 already
+    exists.`
+  - The TGT lifetimes are minutes from 45 to 2147483647, as samba-tool
+    requires (`MIN_TGT_LIFETIME`, `MAX_TGT_LIFETIME`): `UserTGTLifetimeMins
+    must be between 45 and 2147483647, as samba-tool domain auth policy
+    requires.` They are stored as 100-nanosecond counts.
+  - The `AllowedToAuthenticateFrom` and `AllowedToAuthenticateTo` conditions
+    are SDDL, converted to a binary security descriptor with the domain's SID
+    as samba-tool converts them (`security.descriptor.from_sddl`); text that
+    does not convert stops with a `SddlException`, an `ArgumentException`,
+    whose message gives Samba's reason and the position: `Unable to parse
+    SDDL: could not parse access string, at position 6 of 'D:(A;;KA;;;WD)'.`
+    An `AllowedToAuthenticateFrom` condition is evaluated against the device
+    the account signs in from, so a device-relative expression
+    (`Device_Member_of`, `@DEVICE.`) is refused there with Samba's message: `a
+    device-relative expression will never evaluate to true in this context
+    (did you intend a user-relative expression?)`. `$null` clears a
+    condition.
+  - `RollingNTLMSecret` is `Disabled` unless given, samba-tool's default.
+  - `Enforce`: samba-tool enforces a new policy unless `--audit` is given; the
+    Windows cmdlet audits unless `-Enforce` is given, and that default, a
+    parameter of the Windows cmdlet rather than a check, is the one followed:
+    `msDS-AuthNPolicyEnforced` is written `FALSE` without `-Enforce`.
+  - The NTLM network authentication flags are written only when given.
+    samba-tool 4.22's create passes them to its model as
+    `user_allow_ntlm_auth`, a name the model does not have
+    (`user_allow_ntlm_network_auth`), so it never writes them.
+- **Silos.**
+  - A name is used by one silo only: `Authentication silo Tier0 already
+    exists.`
+  - The user, service and computer policies are found by distinguished
+    name or name, as samba-tool finds them, and here by GUID too:
+    `Authentication policy Tier0 not found.`
+  - `Enforce` follows the Windows default as for policies:
+    `msDS-AuthNPolicySiloEnforced` is `FALSE` without `-Enforce`.
+  - `Grant-` and `Revoke-ADAuthenticationPolicySiloAccess` add or delete the
+    one account in `msDS-AuthNPolicySiloMembers` in one change, as
+    samba-tool's `grant` and `revoke` do, so granting a member twice or
+    revoking one that is not there fails as it does, with its message:
+    `Failed to grant access to silo member: <the directory's error>`,
+    `Failed to revoke silo member: <the directory's error>`.
+  - `Set-ADAccountAuthenticationPolicySilo` assigns the silo as `samba-tool
+    user auth silo assign` does. samba-tool reports an account assigned to a
+    silo it is not a member of as `revoked`; the cmdlet writes a warning, since
+    the KDC applies a silo to its members only.
+- **Protection from accidental deletion.** `-ProtectedFromAccidentalDeletion
+  $true` writes what samba-tool's `protect` writes, a deny of Delete and
+  Delete Subtree to Everyone, `(D;;DTSD;;;WD)`, on the object only, and leaves
+  the container above it as it is. The directory still lets an account that
+  may delete the container's children delete such an object, as [MS-ADTS]
+  allows either right; Windows also denies Delete Child on the container,
+  which would change these shared built-in containers. So the `Remove-`
+  cmdlets of these objects refuse a protected one themselves, before anything
+  is sent: an `ADAccessDeniedException` `Access is denied: '<dn>' is
+  protected from accidental deletion; set its ProtectedFromAccidentalDeletion
+  property to $false first.` `Remove-ADObject` refuses such an object under
+  `CN=Services` of the configuration partition the same way; another client
+  can still delete it.
+
+The other objects have no samba-tool command, and follow [MS-ADTS] and
+[MS-ADA2]:
+
+- **Resource properties.** `-ResourcePropertyValueType` names a value type
+  under `CN=Value Types`, written in `msDS-ValueTypeReference`. A given
+  `-ID` must be a prefix of 1 to 15 characters, an underscore and a suffix of
+  1 to 16 characters, all valid in a file name, as Microsoft Learn describes
+  it; without one, the ID is the first 15 letters and digits of the display
+  name, an underscore and 16 random upper-case hexadecimal digits. `Enabled`
+  is `TRUE` unless `-Enabled $false`; `IsSecured` is written only when given.
+  No resource property list is changed.
+- **Central access rules.** `CurrentAcl` and `ProposedAcl` must convert as
+  SDDL (with the conversion above), and `ResourceCondition` as the condition
+  of a conditional ACE ([MS-DTYP] 2.5.1.1): `The ResourceCondition 'x' is not
+  a conditional expression ([MS-DTYP] 2.5.1.1) in parentheses.` Each is stored
+  as the text given. Nothing is written for one not given.
+- **Central access policies.** Samba does not make the central access policy
+  ID, so `New-ADCentralAccessPolicy` does: `S-1-17-` and four random 32-bit
+  numbers, the authority 17 of central access policy IDs, checked against
+  those of the other policies.
+- **Claims transformation policies.** `-Rule` is stored as given; `-AllowAll`,
+  `-DenyAll`, `-AllowAllExcept` and `-DenyAllExcept` build the rules in the
+  claims transformation rules language ([MS-CTA]): `C1:[] => Issue(claim =
+  C1);`, no rule, `C1:[Type != "<ID>", Type != "<ID>"] => Issue(claim =
+  C1);`, and one `C1:[Type == "<ID>"] => Issue(claim = C1);` for each claim
+  type, each claim type by its ID. `New-ADClaimTransformPolicy` without any of
+  them allows all. The rules are kept in
+  `<ClaimsTransformationPolicy><Rules version="1"><![CDATA[...]]></Rules></ClaimsTransformationPolicy>`;
+  rules that hold `]]>` are refused, and so is a claim type whose ID holds a
+  double quote, which a string of the rules cannot hold.
+- **Transformation links.** `-TrustRole Trusted` writes the trust's
+  `msDS-EgressClaimsTransformationPolicy` and `Trusting` its
+  `msDS-IngressClaimsTransformationPolicy`, the attributes the
+  `TrustedPolicy` and `TrustingPolicy` properties of `Get-ADTrust` read.
+  `Clear-ADClaimTransformLink` clears the role given, or both, and with
+  `-Policy` only where that policy is linked.
+
+Common to all of them:
+
+- `msDS-ClaimValueType`, `msDS-ClaimIsSingleValued` and
+  `msDS-ValueTypeReference` are system-only in the schema: the directory sets
+  them when the object is created and refuses any change. `Set-` refuses
+  `ValueType`, `IsSingleValued`, `ResourcePropertyValueType`, `ID` and
+  `PolicyID`, through `-Instance` too, with an `ArgumentException` that says
+  so. `Set-ADClaimType -SourceAttribute` takes an attribute only if it gives
+  the claim type's value type and single-valuedness, and `-SourceOID` only for
+  a single-valued Boolean claim type.
+- A claim type sourced from a certificate OID is a single-valued Boolean,
+  `msDS-ClaimSourceType` `Certificate` and the OID in `msDS-ClaimSource`. No
+  published rule found gives the value type of such a claim: Boolean, the
+  claim being whether the certificate carries the OID, is an assumption here.
+- `AppliesTo`, `IncomingTrust`, `OutgoingTrust` and `ResourceProperties` are
+  back links, which the directory computes: they are refused as properties to
+  write.
+- The SDDL conversion (`csharp/SambaAD/Data/Sddl.cs`) follows Samba's,
+  conditional ACEs included, and `tests/test_sddl.ps1` checks it against 71
+  conversions Samba 4.22 made. Resource attribute ACEs (`RA`) are refused:
+  `resource attribute ACEs (RA) are not supported by SambaAD's SDDL
+  conversion`. A domain-relative alias such as `DA` inside `SID()` of a
+  condition is converted with the domain's SID; Samba's Python binding of the
+  same conversion crashed on such text, so those cases have no Samba result to
+  compare with.
+
+What these cmdlets do not do yet:
+
+- The rules of a claims transformation policy are not checked against the
+  grammar of [MS-CTA], as a Windows controller checks them, and
+  `msDS-TransformationRulesCompiled` is not written; Samba does not compile
+  them either.
+- `Set-` and `Clear-ADClaimTransformLink` are checked through their refusals
+  only: the lab domain has no trust, and no trust is modified to test them.
+- Protection is the weaker form described above.
+- The live tests do not sign in with the accounts they assign to a silo, so
+  the KDC's use of the policies and silos is not exercised.
+- The default property sets come from Microsoft's documentation and published
+  output, not from a run against Windows.
+
 Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 ## Not implemented and not supported
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 51 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 9 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
-whose message names the cmdlet: `Set-ADUser is not implemented in SambaAD
-yet.` They stop once their parameters are bound, before a server is named or
+whose message names the cmdlet: `Restore-ADObject is not implemented in
+SambaAD yet.` They stop once their parameters are bound, before a server is named or
 contacted, so they raise this error with or without `-Server`. They are the
 work of the [waves still to come](#still-to-come).
 
+They are `Enable-` and `Disable-ADOptionalFeature`, `Restore-ADObject`,
+`Sync-ADObject`, and the replication reads `Get-ADReplicationAttributeMetadata`,
+`Get-ADReplicationFailure`, `Get-ADReplicationPartnerMetadata`,
+`Get-ADReplicationQueueOperation` and
+`Get-ADReplicationUpToDatenessVectorTable`.
+
 Authentication policies and silos, claim types, resource properties and
-central access policies are in this group, not the next. Samba AD 4.22 holds
-them: the schema classes `msDS-AuthNPolicy`, `msDS-AuthNPolicySilo`,
-`msDS-ClaimType`, `msDS-ResourceProperty`, `msAuthz-CentralAccessPolicy` and
-`msAuthz-CentralAccessRule` were verified on the lab controller.
+central access policies were never in the next group: Samba AD 4.22 holds
+them, and they are implemented (see
+[Claims, central access and authentication policies](#claims-central-access-and-authentication-policies)).
 
 **Not supported.** 11 cmdlets act on something a Samba controller does not
 have. They stop with a terminating `SambaAD.Management.ADNotSupportedException`,
@@ -841,6 +1095,15 @@ sets and property tables are in `csharp/SambaAD/Data/ADTypes.cs`.
 | `ADReplicationSiteLink` | Cost, DistinguishedName, Name, ObjectClass, ObjectGUID, ReplicationFrequencyInMinutes, SitesIncluded |
 | `ADReplicationSiteLinkBridge` | Description, DistinguishedName, Name, ObjectClass, ObjectGUID, SiteLinksIncluded |
 | `ADReplicationConnection` | AutoGenerated, DistinguishedName, Name, ObjectClass, ObjectGUID, ReplicateFromDirectoryServer, ReplicateToDirectoryServer |
+| `ADClaimType` | AppliesToClasses, Description, DisplayName, DistinguishedName, Enabled, ID, IsSingleValued, Name, ObjectClass, ObjectGUID, RestrictValues, SourceAttribute, SourceOID, SourceTransformPolicy, SuggestedValues, ValueType |
+| `ADResourceProperty` | AppliesToResourceTypes, Description, DisplayName, DistinguishedName, Enabled, ID, IsSecured, Name, ObjectClass, ObjectGUID, ResourcePropertyValueType, SharesValuesWith, SuggestedValues |
+| `ADResourcePropertyValueType` | Description, DisplayName, DistinguishedName, IsSingleValued, Name, ObjectClass, ObjectGUID, ResourceProperties, RestrictValues, ValueType |
+| `ADResourcePropertyList` | Description, DistinguishedName, Members, Name, ObjectClass, ObjectGUID |
+| `ADClaimTransformPolicy` | Description, DistinguishedName, IncomingTrust, Name, ObjectClass, ObjectGUID, OutgoingTrust, Rule |
+| `ADCentralAccessRule` | CurrentAcl, Description, DistinguishedName, Name, ObjectClass, ObjectGUID, ProposedAcl, ResourceCondition |
+| `ADCentralAccessPolicy` | Description, DistinguishedName, Members, Name, ObjectClass, ObjectGUID, PolicyID |
+| `ADAuthenticationPolicy` | AppliesTo, ComputerAllowedToAuthenticateTo, ComputerTGTLifetimeMins, Description, DistinguishedName, Enforce, Name, ObjectClass, ObjectGUID, RollingNTLMSecret, ServiceAllowedNTLMNetworkAuthentication, ServiceAllowedToAuthenticateFrom, ServiceAllowedToAuthenticateTo, ServiceTGTLifetimeMins, UserAllowedNTLMNetworkAuthentication, UserAllowedToAuthenticateFrom, UserAllowedToAuthenticateTo, UserTGTLifetimeMins |
+| `ADAuthenticationPolicySilo` | AppliesTo, ComputerAuthenticationPolicy, Description, DistinguishedName, Enforce, Members, Name, ObjectClass, ObjectGUID, ServiceAuthenticationPolicy, UserAuthenticationPolicy |
 
 The other properties each type knows by its Windows name, read with
 `-Properties`:
@@ -858,6 +1121,14 @@ The other properties each type knows by its Windows name, read with
 | `ADReplicationSiteLink` | Cost, ReplicationFrequencyInMinutes (`replInterval`), SitesIncluded (`siteList`), Description, InterSiteTransportProtocol (the container it lies in), ReplicationSchedule (`schedule`) |
 | `ADReplicationSiteLinkBridge` | Description, SiteLinksIncluded (`siteLinkList`), InterSiteTransportProtocol |
 | `ADReplicationConnection` | AutoGenerated (bit 0x1 of `options`), ReplicateFromDirectoryServer (`fromServer`), ReplicateToDirectoryServer (the NTDS Settings object above it), ReplicationSchedule (`schedule`) |
+| `ADClaimType` | AppliesToClasses (`msDS-ClaimTypeAppliesToClass`), Enabled, ID (`cn`), IsSingleValued (`msDS-ClaimIsSingleValued`), RestrictValues (`msDS-ClaimIsValueSpaceRestricted`), SourceAttribute (`msDS-ClaimAttributeSource`), SourceOID (`msDS-ClaimSource` of a claim whose `msDS-ClaimSourceType` is `Certificate`), SourceTransformPolicy (`msDS-ClaimSourceType` `TransformPolicy`), SuggestedValues (`msDS-ClaimPossibleValues`), ValueType (`msDS-ClaimValueType`) |
+| `ADResourceProperty` | AppliesToResourceTypes (`msDS-AppliesToResourceTypes`), Enabled, ID (`cn`), IsSecured (`msDS-IsUsedAsResourceSecurityAttribute`), ResourcePropertyValueType (`msDS-ValueTypeReference`), SharesValuesWith (`msDS-ClaimSharesPossibleValuesWith`), SuggestedValues |
+| `ADResourcePropertyValueType` | IsSingleValued, ResourceProperties (`msDS-ValueTypeReferenceBL`), RestrictValues, ValueType |
+| `ADResourcePropertyList`, `ADCentralAccessPolicy` | Members (`msDS-MembersOfResourcePropertyList`, `msAuthz-MemberRulesInCentralAccessPolicy`); PolicyID (`msAuthz-CentralAccessPolicyID`) |
+| `ADClaimTransformPolicy` | IncomingTrust (`msDS-TDOIngressBL`), OutgoingTrust (`msDS-TDOEgressBL`), Rule (`msDS-TransformationRules`) |
+| `ADCentralAccessRule` | CurrentAcl (`msAuthz-EffectiveSecurityPolicy`), ProposedAcl (`msAuthz-ProposedSecurityPolicy`), ResourceCondition (`msAuthz-ResourceCondition`) |
+| `ADAuthenticationPolicy` | AppliesTo (`msDS-AssignedAuthNPolicyBL`), Enforce (`msDS-AuthNPolicyEnforced`), RollingNTLMSecret (`msDS-StrongNTLMPolicy`), the TGT lifetimes (`msDS-UserTGTLifetime`, `msDS-ServiceTGTLifetime`, `msDS-ComputerTGTLifetime`), the NTLM flags and the `AllowedToAuthenticate` conditions (the attributes of the same names with `msDS-`) |
+| `ADAuthenticationPolicySilo` | AppliesTo (`msDS-AssignedAuthNPolicySiloBL`), Enforce (`msDS-AuthNPolicySiloEnforced`), Members (`msDS-AuthNPolicySiloMembers`), the user, service and computer policies (`msDS-UserAuthNPolicy`, `msDS-ServiceAuthNPolicy`, `msDS-ComputerAuthNPolicy`) |
 | `ADUser` | GivenName, Surname (`sn`), UserPrincipalName, City (`l`), Company, Country (`c`), Department, Division, EmailAddress (`mail`), EmployeeID, EmployeeNumber, Fax (`facsimileTelephoneNumber`), HomeDirectory, HomeDrive, HomePhone, Initials, Manager, MobilePhone (`mobile`), Office (`physicalDeliveryOfficeName`), OfficePhone (`telephoneNumber`), Organization (`o`), OtherName (`middleName`), POBox (`postOfficeBox`), PostalCode, ProfilePath, ScriptPath, State (`st`), StreetAddress, Title, LogonWorkstations (`userWorkstations`) |
 
 `ProtectedFromAccidentalDeletion`, `CannotChangePassword`, `PrimaryGroup` and
@@ -972,6 +1243,7 @@ exceptions are in `SambaAD.Management`:
 | `ADInvalidPasswordException` | `ADException` | The current password given is wrong (86) | `InvalidData` |
 | `ADNotSupportedException` | `NotSupportedException` | A cmdlet or parameter a Samba controller cannot back | `NotImplemented` |
 | `ADException` | `Exception` | Any other fault the server answers with; `ErrorCode` is the Windows error code of a refused write, else the LDAP result code when known, else 0 | `NotSpecified` |
+| `SambaAD.Data.SddlException` | `ArgumentException` | SDDL text given to an authentication policy or a central access rule does not convert; the message gives Samba's reason and the position | `InvalidArgument` |
 
 The `FullyQualifiedErrorId` has the Windows module's shape,
 `ActiveDirectoryCmdlet:<exception full name>`, which PowerShell completes with
@@ -1033,7 +1305,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 | W2 | The core writes | Done, with the limits listed under [Writes](#writes) |
 | W3 | Policies, service accounts and the domain | Done, with the limits listed under [Policies, service accounts and the domain](#policies-service-accounts-and-the-domain) |
 | W4 | Topology | Done, with the limits listed under [Topology](#topology); moving an operations master role waits for samba-adws |
-| W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | |
+| W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | Done, with the limits listed under [Claims, central access and authentication policies](#claims-central-access-and-authentication-policies); `Show-ADAuthenticationPolicyExpression` is not supported |
 | W6 | The Recycle Bin and deleted objects | Server work: the show-deleted control is ignored today |
 | W7 | Replication state | Data that Samba or the server does not expose yet |
 

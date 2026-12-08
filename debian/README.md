@@ -12,8 +12,8 @@ and its manifest, `SambaAD.psd1`, the same on every architecture.
 - `rules`: builds the module with `tools/build_module.sh`, which downloads the
   reference packages it compiles against from nuget.org, installs the two files
   into `/usr/share/samba-powershell/Modules/SambaAD/`, and runs
-  `tests/test_cmdlet_surface.ps1` and `tests/test_filter.ps1` when `pwsh` is
-  present and `nocheck` is not set.
+  `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1` and
+  `tests/test_sddl.ps1` when `pwsh` is present and `nocheck` is not set.
 - `samba-powershell.postinst`: links
   `/usr/local/share/powershell/Modules/SambaAD` to the installed module, the
   all-users module path every `pwsh` searches. This is a deliberate exception

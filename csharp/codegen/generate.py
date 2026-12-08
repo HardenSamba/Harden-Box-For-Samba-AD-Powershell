@@ -68,6 +68,21 @@ PARTIAL = {
     "Remove-ADReplicationSiteLinkBridge", "Get-ADReplicationSubnet", "New-ADReplicationSubnet", "Set-ADReplicationSubnet",
     "Remove-ADReplicationSubnet", "Get-ADReplicationConnection", "Set-ADReplicationConnection", "Move-ADDirectoryServer",
     "Move-ADDirectoryServerOperationMasterRole",
+    # Wave 5: claims, central access and authentication policies.
+    "Get-ADClaimType", "New-ADClaimType", "Set-ADClaimType", "Remove-ADClaimType",
+    "Get-ADClaimTransformPolicy", "New-ADClaimTransformPolicy", "Set-ADClaimTransformPolicy",
+    "Remove-ADClaimTransformPolicy", "Set-ADClaimTransformLink", "Clear-ADClaimTransformLink",
+    "Get-ADResourceProperty", "New-ADResourceProperty", "Set-ADResourceProperty", "Remove-ADResourceProperty",
+    "Get-ADResourcePropertyValueType", "Get-ADResourcePropertyList", "New-ADResourcePropertyList",
+    "Set-ADResourcePropertyList", "Remove-ADResourcePropertyList", "Add-ADResourcePropertyListMember",
+    "Remove-ADResourcePropertyListMember", "Get-ADCentralAccessPolicy", "New-ADCentralAccessPolicy",
+    "Set-ADCentralAccessPolicy", "Remove-ADCentralAccessPolicy", "Add-ADCentralAccessPolicyMember",
+    "Remove-ADCentralAccessPolicyMember", "Get-ADCentralAccessRule", "New-ADCentralAccessRule",
+    "Set-ADCentralAccessRule", "Remove-ADCentralAccessRule", "Get-ADAuthenticationPolicy",
+    "New-ADAuthenticationPolicy", "Set-ADAuthenticationPolicy", "Remove-ADAuthenticationPolicy",
+    "Get-ADAuthenticationPolicySilo", "New-ADAuthenticationPolicySilo", "Set-ADAuthenticationPolicySilo",
+    "Remove-ADAuthenticationPolicySilo", "Grant-ADAuthenticationPolicySiloAccess",
+    "Revoke-ADAuthenticationPolicySiloAccess", "Set-ADAccountAuthenticationPolicySilo",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.
@@ -104,6 +119,13 @@ ENUM_VALUES = {
                      "Windows2025Forest": 10},
     "ADOperationMasterRole": {"PDCEmulator": 0, "RIDMaster": 1, "InfrastructureMaster": 2,
                               "SchemaMaster": 3, "DomainNamingMaster": 4},
+    # The CLAIM_SECURITY_ATTRIBUTE_TYPE values msDS-ClaimValueType holds
+    # ([MS-DTYP] 2.4.10.1), Invalid for none.
+    "ADClaimValueType": {"Invalid": 0, "Int64": 1, "UInt64": 2, "String": 3, "FQBN": 4, "SID": 5,
+                         "Boolean": 6, "OctetString": 16},
+    # The values msDS-StrongNTLMPolicy holds, as samba-tool's StrongNTLMPolicy numbers them.
+    "ADStrongNTLMPolicyType": {"Disabled": 0, "Optional": 1, "Required": 2},
+    "ADTrustRole": {"Trusted": 0, "Trusting": 1},
 }
 FLAGS = {"ADKerberosEncryptionType", "ADDiscoverableService"}
 

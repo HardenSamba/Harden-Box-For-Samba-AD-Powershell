@@ -349,6 +349,72 @@ if ($IdleSeconds -gt 0) {
         "$record" -like '*enumeration context*' -and $held.Count -eq 2) "got $($held.Count) objects, $got"
 }
 
+# Claims, central access and authentication policies: the objects of the
+# Services container read, and their writes refused before anything is sent,
+# with -WhatIf as well. Nothing here is written; the built-in claim type,
+# value types, resource properties and list are only read, and no account is
+# named but one that does not exist.
+$servicesDn = "CN=Services,$configuration"
+$claimTypes = @(Get-ADClaimType -Filter * -Server $Server)
+Assert-Live 'claim types read' ($null -eq ($claimTypes | Where-Object { $_ -isnot [SambaAD.Management.ADClaimType] -or $_.ValueType -isnot [SambaAD.Management.ADClaimValueType] }))
+$siloClaim = $claimTypes | Where-Object DisplayName -eq 'AuthenticationSilo'
+if ($siloClaim) {
+    Assert-Live 'claim type default property set' ((@($siloClaim.PropertyNames) -join ',') -eq
+        'AppliesToClasses,Description,DisplayName,DistinguishedName,Enabled,ID,IsSingleValued,Name,ObjectClass,ObjectGUID,RestrictValues,SourceAttribute,SourceOID,SourceTransformPolicy,SuggestedValues,ValueType') "got $(@($siloClaim.PropertyNames) -join ',')"
+    Assert-Live 'claim type by display name, ID and GUID' ((Get-ADClaimType AuthenticationSilo -Server $Server).ObjectGUID -eq $siloClaim.ObjectGUID -and
+        (Get-ADClaimType $siloClaim.ID -Server $Server).ObjectGUID -eq $siloClaim.ObjectGUID -and
+        (Get-ADClaimType $siloClaim.ObjectGUID -Server $Server).ID -eq 'ad://ext/AuthenticationSilo')
+    Assert-Live 'claim types by value type' (@(Get-ADClaimType -Filter "ValueType -eq 'String'" -Server $Server).ID -contains $siloClaim.ID)
+    Assert-Refused 'claim type display name taken, as samba-tool claim-type create' {
+        New-ADClaimType AuthenticationSilo -SourceAttribute title -Server $Server -WhatIf } 'ADIdentityAlreadyExistsException' 'Claim type AuthenticationSilo already exists.'
+}
+$valueTypes = @(Get-ADResourcePropertyValueType -Filter * -Server $Server)
+Assert-Live 'value types read' ($valueTypes.Count -ge 1 -and $null -eq ($valueTypes | Where-Object { $_ -isnot [SambaAD.Management.ADResourcePropertyValueType] -or $_.IsSingleValued -isnot [bool] }))
+Assert-Live 'value types by value type' ((@(Get-ADResourcePropertyValueType -Filter "ValueType -eq 'Boolean'" -Server $Server).Name -join ',') -eq
+    (@($valueTypes | Where-Object ValueType -eq 'Boolean').Name -join ','))
+$properties = @(Get-ADResourceProperty -Filter * -Server $Server)
+Assert-Live 'resource properties read' ($null -eq ($properties | Where-Object { $_ -isnot [SambaAD.Management.ADResourceProperty] }))
+$department = $properties | Where-Object Name -eq 'Department_MS'
+if ($department) {
+    Assert-Live 'resource property by display name' ((Get-ADResourceProperty Department -Server $Server).ObjectGUID -eq $department.ObjectGUID)
+    $yesNo = "CN=MS-DS-YesNo,CN=Value Types,CN=Claims Configuration,$servicesDn"
+    Assert-Live 'resource properties by value type, named or by DN' ((@(Get-ADResourceProperty -Filter "ResourcePropertyValueType -eq 'MS-DS-YesNo'" -Server $Server).Name -join ',') -eq
+        (@($properties | Where-Object ResourcePropertyValueType -eq $yesNo).Name -join ',') -and
+        (@(Get-ADResourceProperty -Filter "ResourcePropertyValueType -eq '$yesNo'" -Server $Server).Count -eq @($properties | Where-Object ResourcePropertyValueType -eq $yesNo).Count))
+}
+$lists = @(Get-ADResourcePropertyList -Filter * -Server $Server)
+Assert-Live 'resource property lists read' ($null -eq ($lists | Where-Object { $_ -isnot [SambaAD.Management.ADResourcePropertyList] }))
+Assert-Live 'central access policies read' ($null -eq (Get-ADCentralAccessPolicy -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADCentralAccessPolicy] }))
+Assert-Live 'central access rules read' ($null -eq (Get-ADCentralAccessRule -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADCentralAccessRule] }))
+Assert-Live 'claims transformation policies read' ($null -eq (Get-ADClaimTransformPolicy -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADClaimTransformPolicy] }))
+Assert-Live 'authentication policies read' ($null -eq (Get-ADAuthenticationPolicy -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADAuthenticationPolicy] }))
+Assert-Live 'authentication policy silos read' ($null -eq (Get-ADAuthenticationPolicySilo -Filter * -Server $Server | Where-Object { $_ -isnot [SambaAD.Management.ADAuthenticationPolicySilo] }))
+Assert-Refused 'missing claim type' { Get-ADClaimType 'SambaAD-Test-NoClaim' -Server $Server } 'ADIdentityNotFoundException' 'SambaAD-Test-NoClaim'
+Assert-Refused 'claim of a missing attribute, as samba-tool' { New-ADClaimType SambaAD-Test-Claim -SourceAttribute sambaadTestNoAttribute -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'Could not locate sambaadTestNoAttribute in attribute schema.'
+Assert-Refused 'claim of an attribute of no claim syntax, as samba-tool' { New-ADClaimType SambaAD-Test-Claim -SourceAttribute objectSid -Server $Server -WhatIf } 'ArgumentException' 'Unable to process attribute syntax 2.5.5.17'
+Assert-Refused 'claim of a missing class, as samba-tool' { New-ADClaimType SambaAD-Test-Claim -SourceAttribute title -AppliesToClasses sambaadTestNoClass -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'Could not locate sambaadTestNoClass in class schema.'
+Assert-Refused 'claim multi-valued from a single-valued attribute' { New-ADClaimType SambaAD-Test-Claim -SourceAttribute title -IsSingleValued $false -Server $Server -WhatIf } 'ArgumentException' 'IsSingleValued cannot be $false'
+Assert-Refused 'claim type ID not of the form' { New-ADClaimType SambaAD-Test-Claim -SourceAttribute title -ID 'no-slash' -Server $Server -WhatIf } 'ArgumentException' 'is not a claim type ID'
+Assert-Refused 'claim for a transformation policy of no value type' { New-ADClaimType SambaAD-Test-Claim -SourceTransformPolicy -ValueType Invalid -Server $Server -WhatIf } 'ArgumentException' 'ValueType Invalid'
+Assert-Refused 'resource property of a missing value type' { New-ADResourceProperty SambaAD-Test-Property -ResourcePropertyValueType SambaAD-Test-NoType -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Assert-Refused 'resource property ID not of the form' { New-ADResourceProperty SambaAD-Test-Property -ID 'nounderscore' -ResourcePropertyValueType MS-DS-Text -Server $Server -WhatIf } 'ArgumentException' 'is not a resource property ID'
+Assert-Refused 'members added to a missing list' { Add-ADResourcePropertyListMember 'SambaAD-Test-NoList' -Members Department_MS -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Assert-Refused 'central access rule of a bad SDDL' { New-ADCentralAccessRule SambaAD-Test-Rule -CurrentAcl 'garbage' -Server $Server -WhatIf } 'SddlException' "position 0 of 'garbage'"
+Assert-Refused 'central access rule of a bad condition' { New-ADCentralAccessRule SambaAD-Test-Rule -ResourceCondition 'not a condition' -Server $Server -WhatIf } 'ArgumentException' 'is not a conditional expression'
+Assert-Refused 'transformation rules that would end their CDATA' { New-ADClaimTransformPolicy SambaAD-Test-Transform -Rule 'x]]>y' -Server $Server -WhatIf } 'ArgumentException' "']]>'"
+Assert-Refused 'transformation policy except a missing claim type' { New-ADClaimTransformPolicy SambaAD-Test-Transform -DenyAllExcept SambaAD-Test-NoClaim -Server $Server -WhatIf } 'ADIdentityNotFoundException'
+Assert-Refused 'TGT lifetime below 45 minutes, as samba-tool' { New-ADAuthenticationPolicy SambaAD-Test-Policy -UserTGTLifetimeMins 44 -Server $Server -WhatIf } 'ArgumentException' 'must be between 45 and 2147483647'
+Assert-Refused 'policy condition of a bad SDDL' { New-ADAuthenticationPolicy SambaAD-Test-Policy -UserAllowedToAuthenticateTo 'garbage' -Server $Server -WhatIf } 'SddlException' 'Unable to parse SDDL'
+Assert-Refused 'device expression where the device signs in, as samba-tool' {
+    New-ADAuthenticationPolicy SambaAD-Test-Policy -UserAllowedToAuthenticateFrom 'O:SYG:SYD:(XA;OICI;CR;;;WD;(Device_Member_of {SID(AU)}))' -Server $Server -WhatIf } 'SddlException' 'device-relative expression will never evaluate to true'
+Assert-Refused 'silo of a missing policy, as samba-tool' { New-ADAuthenticationPolicySilo SambaAD-Test-Silo -UserAuthenticationPolicy SambaAD-Test-NoPolicy -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'Authentication policy SambaAD-Test-NoPolicy not found.'
+Assert-Refused 'access to a missing silo' { Grant-ADAuthenticationPolicySiloAccess SambaAD-Test-NoSilo -Account sambaad-test-nobody -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'SambaAD-Test-NoSilo'
+Assert-Refused 'missing account assigned' { Set-ADAccountAuthenticationPolicySilo sambaad-test-nobody -AuthenticationPolicySilo SambaAD-Test-NoSilo -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'sambaad-test-nobody'
+# No trust is modified: these name a trust that does not exist.
+Assert-Refused 'transformation policy linked to a missing trust' { Set-ADClaimTransformLink SambaAD-Test-NoTrust -Policy SambaAD-Test-NoPolicy -TrustRole Trusted -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'SambaAD-Test-NoTrust'
+Assert-Refused 'transformation link cleared on a missing trust' { Clear-ADClaimTransformLink SambaAD-Test-NoTrust -Server $Server -WhatIf } 'ADIdentityNotFoundException' 'SambaAD-Test-NoTrust'
+Assert-Refused 'policy expression dialog' { Show-ADAuthenticationPolicyExpression -AllowedToAuthenticateFrom -Server $Server } 'ADNotSupportedException' 'Windows dialog box'
+
 Assert-Refused 'missing domain' { Get-ADDomain 'nowhere.invalid' -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'missing group' { Get-ADGroupMember 'no-such-group' -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'missing name' { Get-ADUser 'nobody-here' -Server $Server } 'ADIdentityNotFoundException' "Cannot find an object with identity: 'nobody-here'"
@@ -356,7 +422,7 @@ Assert-Refused 'missing DN' { Get-ADUser "CN=Nobody Here,CN=Users,$domain" -Serv
 Assert-Refused 'wrong class' { Get-ADUser "CN=Domain Admins,CN=Users,$domain" -Server $Server } 'ADIdentityNotFoundException'
 Assert-Refused 'unknown host' { Get-ADUser $SamAccountName -Server 'no-such-host.invalid' } 'ADServerDownException' 'Unable to contact the server'
 # A read: this script must never write, even once the cmdlet is implemented.
-Assert-Refused 'not yet implemented' { Get-ADClaimType -Filter * -Server $Server } 'NotImplementedException' 'Get-ADClaimType'
+Assert-Refused 'not yet implemented' { Get-ADReplicationQueueOperation -Server $Server } 'NotImplementedException' 'Get-ADReplicationQueueOperation'
 Assert-Refused 'not possible on Samba' { Test-ADServiceAccount 'x' -Server $Server } 'ADNotSupportedException'
 $none = $null
 try { Get-ADUser $SamAccountName } catch { $none = $_ }

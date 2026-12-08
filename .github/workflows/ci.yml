@@ -36,6 +36,9 @@ jobs:
       - name: Translate -Filter
         shell: pwsh
         run: ./tests/test_filter.ps1
+      - name: Convert SDDL and claim documents
+        shell: pwsh
+        run: ./tests/test_sddl.ps1
       - name: Install the standalone module with Install-SambaAD.ps1
         shell: pwsh
         run: ./tests/test_install.ps1

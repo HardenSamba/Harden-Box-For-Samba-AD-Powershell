@@ -23,12 +23,14 @@ override_dh_auto_install:
 	install -m 0644 $(BUILT)/SambaAD.psd1 $(MODULE_DIR)/SambaAD.psd1
 
 # The offline tests, which need pwsh: the cmdlet surface against the Windows
-# module's, and the -Filter translation. Skipped where pwsh is absent.
+# module's, the -Filter translation and the SDDL conversion. Skipped where
+# pwsh is absent.
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	if command -v pwsh >/dev/null 2>&1; then \
 		pwsh -NoProfile -NonInteractive -File tests/test_cmdlet_surface.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1 && \
-		pwsh -NoProfile -NonInteractive -File tests/test_filter.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1; \
+		pwsh -NoProfile -NonInteractive -File tests/test_filter.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1 && \
+		pwsh -NoProfile -NonInteractive -File tests/test_sddl.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1; \
 	else \
 		echo "pwsh is not installed: the offline PowerShell tests are skipped"; \
 	fi

@@ -55,6 +55,11 @@ public sealed class ADType
     // The relative name of the child object that holds some of the type's
     // properties, such as CN=NTDS Site Settings under a site; null for none.
     public string? CompanionRdn { get; init; }
+
+    // Whether a name given as -Identity may also be the object's display
+    // name, as for claim types and resource properties, whose relative name
+    // is their generated ID.
+    public bool DisplayNameIdentity { get; init; }
     public IReadOnlyList<PropertyDefinition> Properties { get; }
     private readonly Dictionary<string, PropertyDefinition> byName;
 
@@ -94,7 +99,7 @@ public enum ADContainer
 // The object types of the module and their properties, the default and the
 // extended ones, after the property tables Microsoft publishes for its
 // ActiveDirectory module (about_ActiveDirectory_ObjectModel).
-public static class ADTypes
+public static partial class ADTypes
 {
     private const string Ns = "SambaAD.Management.";
     private const string MsNs = "Microsoft.ActiveDirectory.Management.";
@@ -353,12 +358,14 @@ public static class ADTypes
     {
         Object, OrganizationalUnit, Group, Computer, User, ServiceAccount, FineGrainedPasswordPolicy, OptionalFeature, Trust,
         ReplicationSite, ReplicationSubnet, ReplicationSiteLink, ReplicationSiteLinkBridge, ReplicationConnection,
+        ClaimType, ResourceProperty, ResourcePropertyList, ResourcePropertyValueType, ClaimTransformPolicy,
+        CentralAccessRule, CentralAccessPolicy, AuthenticationPolicy, AuthenticationPolicySilo,
     };
 
     private static ADType Build(string name, string[] chain, string objectClass, string filter, bool accountName,
                                 bool sid, string nameAttribute, IEnumerable<PropertyDefinition> properties,
                                 string accountSuffix = "", ADContainer container = ADContainer.Domain,
-                                string baseRdn = "", string? companionRdn = null)
+                                string baseRdn = "", string? companionRdn = null, bool displayNameIdentity = false)
     {
         var typeNames = chain.Select(t => Ns + t).Concat(chain.Select(t => MsNs + t)).ToArray();
         return new ADType(name, typeNames, objectClass, filter, accountName, sid, nameAttribute, properties)
@@ -367,6 +374,7 @@ public static class ADTypes
             Container = container,
             BaseRdn = baseRdn,
             CompanionRdn = companionRdn,
+            DisplayNameIdentity = displayNameIdentity,
         };
     }
 

@@ -53,6 +53,7 @@ public abstract partial class ADCmdlet
             Protect = plan.Protect,
             CannotChangePassword = plan.CannotChangePassword,
             ChangePasswordAtLogon = plan.ChangePasswordAtLogon == true ? true : null,
+            LeaveParent = plan.LeaveParent,
         };
         plan.Protect = null;
         plan.CannotChangePassword = null;
@@ -139,6 +140,10 @@ public abstract partial class ADCmdlet
     protected void RemoveObject(ADType type, ADEntity identity, string? partition, bool recursive)
     {
         string dn = DistinguishedNameOf(type, identity, partition);
+        if (type == ADTypes.Object)
+        {
+            RefuseProtectedServicesObject(dn);
+        }
         if (ShouldProcess(dn, "Remove"))
         {
             Directory(c => { c.Delete(dn, recursive); return 0; });

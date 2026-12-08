@@ -8,8 +8,14 @@
 # partition: the test's sites, site links, bridges and server are named
 # SambaAD-Test-*, its subnets lie in the documentation ranges of RFC 5737
 # (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), and they are removed the
-# same way. It refuses to run if any of them is already there. No other
-# site, subnet, link or server is written.
+# same way. The claim types, resource properties and lists, central access
+# rules and policies, claims transformation policies, and authentication
+# policies and silos of the test live in the Services container of the
+# configuration partition, named or displayed as SambaAD-Test-*; only the
+# test's own accounts under OU=SambaAD-Test are granted access to a silo or
+# assigned one, and they are revoked and unassigned before anything is
+# removed. It refuses to run if any of them is already there. No other site,
+# subnet, link, server or object of the Services container is written.
 # tests/README.md says how to run it.
 [CmdletBinding()]
 param(
@@ -77,6 +83,21 @@ $findTopology = {
 }
 if ((& $findTopology).Count -gt 0) {
     throw "A SambaAD-Test-* site, link, bridge or server, or a subnet of the RFC 5737 ranges, already exists under $sitesDn; remove it before running this test."
+}
+
+# The test's own objects of the Services container, in the order they are
+# removed: silos before the policies they name, policies before rules, lists
+# before resource properties, resource properties before the claim types
+# they share values with.
+$servicesDn = "CN=Services,$((Get-ADRootDSE).configurationNamingContext)"
+$findServices = {
+    foreach ($class in 'msDS-AuthNPolicySilo', 'msDS-AuthNPolicy', 'msAuthz-CentralAccessPolicy', 'msAuthz-CentralAccessRule',
+                       'msDS-ClaimsTransformationPolicyType', 'msDS-ResourcePropertyList', 'msDS-ResourceProperty', 'msDS-ClaimType') {
+        @(Get-ADObject -LDAPFilter "(&(objectClass=$class)(|(name=SambaAD-Test-*)(displayName=SambaAD-Test-*)))" -SearchBase $servicesDn -Properties ProtectedFromAccidentalDeletion)
+    }
+}
+if (@(& $findServices).Count -gt 0) {
+    throw "A SambaAD-Test-* object already exists under $servicesDn; remove it before running this test."
 }
 
 try {
@@ -446,6 +467,187 @@ try {
     Remove-ADReplicationSite SambaAD-Test-SiteB -Confirm:$false
     Assert-Live 'topology objects removed' ((& $findTopology).Count -eq 0)
 
+    # Claim types, after samba-tool claim-type create: the value type and
+    # single-valuedness from the source attribute, the ID made from the
+    # display name, which is used once.
+    $country = [SambaAD.Management.ADSuggestedValueEntry]::new('FR', 'France', 'Country')
+    $claim = New-ADClaimType SambaAD-Test-Title -SourceAttribute title -AppliesToClasses user, computer -SuggestedValues $country -PassThru
+    $titleSchema = Get-ADObject "CN=Title,$((Get-ADRootDSE).schemaNamingContext)" -Properties adminDescription
+    Assert-Live 'New-ADClaimType from an attribute, as samba-tool' ($claim -is [SambaAD.Management.ADClaimType] -and
+        $claim.ID -cmatch '^ad://ext/SambaAD-Test-Title:[0-9a-f]{16}$' -and $claim.ValueType -eq 'String' -and $claim.IsSingleValued -eq $true -and
+        $claim.Enabled -eq $true -and $claim.RestrictValues -eq $false -and $claim.SourceAttribute -eq $titleSchema.DistinguishedName -and
+        @($claim.AppliesToClasses).Count -eq 2 -and $claim.Description -eq $titleSchema.adminDescription -and $claim.SourceTransformPolicy -eq $false) "got $($claim | Format-List | Out-String)"
+    Assert-Live 'suggested values written and read' (@($claim.SuggestedValues).Count -eq 1 -and $claim.SuggestedValues[0].Value -eq 'FR' -and
+        $claim.SuggestedValues[0].DisplayName -eq 'France' -and $claim.SuggestedValues[0].Description -eq 'Country')
+    Assert-Live 'claim source type AD' ((Get-ADClaimType SambaAD-Test-Title -Properties msDS-ClaimSourceType).'msDS-ClaimSourceType' -eq 'AD')
+    Assert-Refused 'claim type display name taken, as samba-tool' { New-ADClaimType SambaAD-Test-Title -SourceAttribute department } 'ADIdentityAlreadyExistsException' 'Claim type SambaAD-Test-Title already exists.'
+    New-ADClaimType SambaAD-Test-WhatIf -SourceAttribute title -WhatIf
+    Assert-Live 'New-ADClaimType -WhatIf writes nothing' (@(Get-ADClaimType -Filter "DisplayName -eq 'SambaAD-Test-WhatIf'").Count -eq 0)
+    Set-ADClaimType SambaAD-Test-Title -DisplayName SambaAD-Test-Title2 -Description 'claim' -Enabled $false -RestrictValues $true -SuggestedValues $null
+    $read = Get-ADClaimType SambaAD-Test-Title2
+    Assert-Live 'Set-ADClaimType' ($read.ID -eq $claim.ID -and $read.Description -eq 'claim' -and $read.Enabled -eq $false -and $read.RestrictValues -eq $true -and
+        @($read.SuggestedValues).Count -eq 0)
+    Set-ADClaimType SambaAD-Test-Title2 -SourceAttribute department
+    Assert-Live 'claim source moved to an attribute of the same value type' ((Get-ADClaimType SambaAD-Test-Title2).SourceAttribute -like 'CN=Department,CN=Schema,*')
+    Assert-Refused 'claim source of another single-valuedness' { Set-ADClaimType SambaAD-Test-Title2 -SourceAttribute otherTelephone } 'ArgumentException' 'system-only'
+    Assert-Refused 'certificate source of a String claim' { Set-ADClaimType SambaAD-Test-Title2 -SourceOID 1.3.6.1.4.1.311.21.8.1.2 } 'ArgumentException' 'single-valued Boolean'
+    $certificate = New-ADClaimType SambaAD-Test-Certificate -SourceOID 1.3.6.1.4.1.311.21.8.1.2 -PassThru
+    Assert-Live 'New-ADClaimType from a certificate OID' ($certificate.SourceOID -eq '1.3.6.1.4.1.311.21.8.1.2' -and $certificate.ValueType -eq 'Boolean' -and
+        $certificate.IsSingleValued -eq $true -and $null -eq $certificate.SourceAttribute)
+    $issued = New-ADClaimType SambaAD-Test-Issued -SourceTransformPolicy -ValueType Int64 -IsSingleValued $true -ID 'ad://ext/SambaAD-Test-Issued' -PassThru
+    Assert-Live 'New-ADClaimType for a transformation policy' ($issued.ID -eq 'ad://ext/SambaAD-Test-Issued' -and $issued.SourceTransformPolicy -eq $true -and
+        $issued.ValueType -eq 'Int64' -and $issued.IsSingleValued -eq $true)
+    Assert-Live 'claim types by filter' (@(Get-ADClaimType -Filter "DisplayName -like 'SambaAD-Test-*'").Count -eq 3 -and
+        (@(Get-ADClaimType -Filter "SourceTransformPolicy -eq `$true -and DisplayName -like 'SambaAD-Test-*'").ID -join ',') -eq $issued.ID -and
+        (@(Get-ADClaimType -Filter "SourceAttribute -eq 'department'").ID -join ',') -eq $claim.ID)
+    $read = Get-ADClaimType SambaAD-Test-Issued
+    $read.IsSingleValued = $false
+    Assert-Refused 'claim single-valuedness is system-only' { Set-ADClaimType -Instance $read } 'ArgumentException' 'system-only'
+    Set-ADClaimType SambaAD-Test-Certificate -SourceTransformPolicy
+    $read = Get-ADClaimType SambaAD-Test-Certificate
+    Assert-Live 'claim source moved to a transformation policy' ($read.SourceTransformPolicy -eq $true -and $null -eq $read.SourceOID)
+
+    # Resource properties, their value types and lists.
+    $property = New-ADResourceProperty SambaAD-Test-Property -ResourcePropertyValueType MS-DS-SinglevaluedChoice -SharesValuesWith SambaAD-Test-Title2 -IsSecured $true -PassThru
+    Assert-Live 'New-ADResourceProperty' ($property -is [SambaAD.Management.ADResourceProperty] -and $property.ID -cmatch '^SambaADTestProp_[0-9A-F]{16}$' -and
+        $property.Enabled -eq $true -and $property.IsSecured -eq $true -and $property.ResourcePropertyValueType -like 'CN=MS-DS-SinglevaluedChoice,CN=Value Types,*' -and
+        $property.SharesValuesWith -eq $claim.DistinguishedName) "got $($property | Format-List | Out-String)"
+    Set-ADResourceProperty SambaAD-Test-Property -Enabled $false -AppliesToResourceTypes @{ Add = 'SambaAD-Test-Type' } -Description 'property'
+    $read = Get-ADResourceProperty SambaAD-Test-Property
+    Assert-Live 'Set-ADResourceProperty' ($read.Enabled -eq $false -and (@($read.AppliesToResourceTypes) -join ',') -eq 'SambaAD-Test-Type' -and $read.Description -eq 'property')
+    $second = New-ADResourceProperty SambaAD-Test-Property2 -ID SambaADTest_Two -ResourcePropertyValueType MS-DS-YesNo -PassThru
+    Assert-Live 'New-ADResourceProperty with an ID' ($second.ID -eq 'SambaADTest_Two' -and $second.DistinguishedName -like 'CN=SambaADTest_Two,CN=Resource Properties,*')
+    Assert-Live 'value type back link' (@((Get-ADResourcePropertyValueType MS-DS-YesNo).ResourceProperties) -contains $second.DistinguishedName)
+    $read = Get-ADResourceProperty SambaAD-Test-Property2
+    $read.ResourcePropertyValueType = $property.ResourcePropertyValueType
+    Assert-Refused 'resource property value type is system-only' { Set-ADResourceProperty -Instance $read } 'ArgumentException' 'system-only'
+    $list = New-ADResourcePropertyList SambaAD-Test-List -Description 'list' -PassThru
+    Add-ADResourcePropertyListMember SambaAD-Test-List -Members SambaAD-Test-Property, SambaAD-Test-Property2
+    Assert-Live 'Add-ADResourcePropertyListMember' (@((Get-ADResourcePropertyList SambaAD-Test-List).Members).Count -eq 2)
+    Remove-ADResourcePropertyListMember SambaAD-Test-List -Members SambaAD-Test-Property2 -Confirm:$false
+    Set-ADResourcePropertyList SambaAD-Test-List -Description 'one'
+    $read = Get-ADResourcePropertyList SambaAD-Test-List
+    Assert-Live 'Remove-ADResourcePropertyListMember and Set-ADResourcePropertyList' ("$($read.Members)" -eq $property.DistinguishedName -and $read.Description -eq 'one')
+
+    # Central access rules and policies.
+    $acl = 'O:SYG:SYD:AR(A;;FA;;;OW)(A;;FA;;;BA)(A;;FA;;;SY)'
+    $rule = New-ADCentralAccessRule SambaAD-Test-Rule -CurrentAcl $acl -ProposedAcl 'O:SYG:SYD:AR(A;;FA;;;BA)' -ResourceCondition '(@RESOURCE.Department_MS == "Finance")' -PassThru
+    Assert-Live 'New-ADCentralAccessRule' ($rule -is [SambaAD.Management.ADCentralAccessRule] -and $rule.CurrentAcl -eq $acl -and $rule.ProposedAcl -eq 'O:SYG:SYD:AR(A;;FA;;;BA)' -and
+        $rule.ResourceCondition -eq '(@RESOURCE.Department_MS == "Finance")')
+    Set-ADCentralAccessRule SambaAD-Test-Rule -ProposedAcl $null -Description 'rule'
+    $read = Get-ADCentralAccessRule SambaAD-Test-Rule -Properties Description
+    Assert-Live 'Set-ADCentralAccessRule' ($null -eq $read.ProposedAcl -and $read.Description -eq 'rule' -and $read.CurrentAcl -eq $acl)
+    $cap = New-ADCentralAccessPolicy SambaAD-Test-CAP -Description 'policy' -PassThru
+    $cap2 = New-ADCentralAccessPolicy SambaAD-Test-CAP2 -PassThru
+    Assert-Live 'New-ADCentralAccessPolicy makes a policy ID' ($cap.PolicyID.Value -match '^S-1-17-\d+-\d+-\d+-\d+$' -and $cap2.PolicyID.Value -match '^S-1-17-' -and
+        $cap.PolicyID.Value -ne $cap2.PolicyID.Value) "got $($cap.PolicyID) $($cap2.PolicyID)"
+    Add-ADCentralAccessPolicyMember SambaAD-Test-CAP -Members SambaAD-Test-Rule
+    Assert-Live 'Add-ADCentralAccessPolicyMember' ("$((Get-ADCentralAccessPolicy SambaAD-Test-CAP).Members)" -eq $rule.DistinguishedName)
+    Remove-ADCentralAccessPolicyMember SambaAD-Test-CAP -Members SambaAD-Test-Rule -Confirm:$false
+    Assert-Live 'Remove-ADCentralAccessPolicyMember' (@((Get-ADCentralAccessPolicy SambaAD-Test-CAP).Members).Count -eq 0)
+
+    # Claims transformation policies: the four forms of rules, and -Rule.
+    $transform = New-ADClaimTransformPolicy SambaAD-Test-Transform -DenyAllExcept SambaAD-Test-Title2, SambaAD-Test-Issued -PassThru
+    Assert-Live 'New-ADClaimTransformPolicy -DenyAllExcept' ($transform.Rule -ceq "C1:[Type == `"$($claim.ID)`"] => Issue(claim = C1); C1:[Type == `"ad://ext/SambaAD-Test-Issued`"] => Issue(claim = C1);") "got $($transform.Rule)"
+    Set-ADClaimTransformPolicy SambaAD-Test-Transform -AllowAll
+    Assert-Live 'Set-ADClaimTransformPolicy -AllowAll' ((Get-ADClaimTransformPolicy SambaAD-Test-Transform).Rule -ceq 'C1:[] => Issue(claim = C1);')
+    Set-ADClaimTransformPolicy SambaAD-Test-Transform -AllowAllExcept SambaAD-Test-Issued -Description 'transform'
+    $read = Get-ADClaimTransformPolicy SambaAD-Test-Transform -Properties msDS-TransformationRules, Description
+    Assert-Live 'Set-ADClaimTransformPolicy -AllowAllExcept' ($read.Rule -ceq 'C1:[Type != "ad://ext/SambaAD-Test-Issued"] => Issue(claim = C1);' -and $read.Description -eq 'transform' -and
+        $read.'msDS-TransformationRules' -ceq '<ClaimsTransformationPolicy><Rules version="1"><![CDATA[C1:[Type != "ad://ext/SambaAD-Test-Issued"] => Issue(claim = C1);]]></Rules></ClaimsTransformationPolicy>')
+    Set-ADClaimTransformPolicy SambaAD-Test-Transform -Rule 'C1:[Type == "ad://ext/SambaAD-Test-Issued", Value == 1] => Issue(claim = C1);'
+    Assert-Live 'Set-ADClaimTransformPolicy -Rule' ((Get-ADClaimTransformPolicy SambaAD-Test-Transform).Rule -ceq 'C1:[Type == "ad://ext/SambaAD-Test-Issued", Value == 1] => Issue(claim = C1);')
+    $deny = New-ADClaimTransformPolicy SambaAD-Test-Transform2 -DenyAll -PassThru
+    Assert-Live 'New-ADClaimTransformPolicy -DenyAll' ($deny.Rule -eq '' -and @($deny.IncomingTrust).Count -eq 0 -and @($deny.OutgoingTrust).Count -eq 0) "got '$($deny.Rule)' $($deny.IncomingTrust) $($deny.OutgoingTrust)"
+
+    # Authentication policies, after samba-tool domain auth policy.
+    $from = 'O:SYG:SYD:(XA;OICI;CR;;;WD;(Member_of_any {SID(AU)}))'
+    $to = 'O:SYG:SYD:(XA;OICI;CR;;;WD;(Device_Member_of {SID(AU)}))'
+    $policy = New-ADAuthenticationPolicy SambaAD-Test-Policy -Description 'policy' -UserTGTLifetimeMins 120 -ComputerTGTLifetimeMins 240 -UserAllowedToAuthenticateFrom $from -UserAllowedToAuthenticateTo $to -PassThru
+    $read = Get-ADAuthenticationPolicy SambaAD-Test-Policy -Properties *
+    Assert-Live 'New-ADAuthenticationPolicy' ($policy -is [SambaAD.Management.ADAuthenticationPolicy] -and $read.Enforce -eq $false -and $read.RollingNTLMSecret -eq 'Disabled' -and
+        $read.UserTGTLifetimeMins -eq 120 -and $read.ComputerTGTLifetimeMins -eq 240 -and $read.UserAllowedToAuthenticateFrom -eq $from -and
+        $read.UserAllowedToAuthenticateTo -eq $to -and $read.'msDS-UserAllowedToAuthenticateFrom' -is [byte[]]) "got $($read | Format-List | Out-String)"
+    Assert-Refused 'policy name taken, as samba-tool' { New-ADAuthenticationPolicy SambaAD-Test-Policy } 'ADIdentityAlreadyExistsException' 'Authentication policy SambaAD-Test-Policy already exists.'
+    Set-ADAuthenticationPolicy SambaAD-Test-Policy -Enforce $true -RollingNTLMSecret Required -UserTGTLifetimeMins 60 -UserAllowedToAuthenticateFrom $null -ServiceAllowedNTLMNetworkAuthentication $true
+    $read = Get-ADAuthenticationPolicy SambaAD-Test-Policy -Properties *
+    Assert-Live 'Set-ADAuthenticationPolicy' ($read.Enforce -eq $true -and $read.RollingNTLMSecret -eq 'Required' -and $read.UserTGTLifetimeMins -eq 60 -and
+        $null -eq $read.UserAllowedToAuthenticateFrom -and $read.ServiceAllowedNTLMNetworkAuthentication -eq $true -and $read.UserAllowedToAuthenticateTo -eq $to)
+    Assert-Live 'authentication policies by filter' ((@(Get-ADAuthenticationPolicy -Filter "UserTGTLifetimeMins -eq 60 -and Name -like 'SambaAD-Test-*'").Name -join ',') -eq 'SambaAD-Test-Policy' -and
+        (@(Get-ADAuthenticationPolicy -Filter "RollingNTLMSecret -eq 'Required' -and Name -like 'SambaAD-Test-*'").Name -join ',') -eq 'SambaAD-Test-Policy')
+    Assert-Refused 'TGT lifetime above the maximum, as samba-tool' { Set-ADAuthenticationPolicy SambaAD-Test-Policy -ServiceTGTLifetimeMins 44 } 'ArgumentException' 'must be between 45 and 2147483647'
+
+    # Protection from accidental deletion: the deny samba-tool's protect
+    # writes, on the object only, its container left as it is.
+    $policiesDn = "CN=AuthN Policies,CN=AuthN Policy Configuration,$servicesDn"
+    $containerBefore = [Convert]::ToBase64String((Get-ADObject $policiesDn -Properties nTSecurityDescriptor).nTSecurityDescriptor)
+    New-ADAuthenticationPolicy SambaAD-Test-Protected -ProtectedFromAccidentalDeletion $true
+    Assert-Live 'protected policy' ((Get-ADAuthenticationPolicy SambaAD-Test-Protected -Properties ProtectedFromAccidentalDeletion).ProtectedFromAccidentalDeletion -eq $true -and
+        [Convert]::ToBase64String((Get-ADObject $policiesDn -Properties nTSecurityDescriptor).nTSecurityDescriptor) -eq $containerBefore)
+    Assert-Refused 'protected policy not removed' { Remove-ADAuthenticationPolicy SambaAD-Test-Protected -Confirm:$false } 'ADAccessDeniedException' 'protected from accidental deletion'
+    Assert-Refused 'protected policy not removed by Remove-ADObject' { Remove-ADObject (Get-ADAuthenticationPolicy SambaAD-Test-Protected).DistinguishedName -Confirm:$false } 'ADAccessDeniedException' 'protected from accidental deletion'
+    Set-ADAuthenticationPolicy SambaAD-Test-Protected -ProtectedFromAccidentalDeletion $false
+    Remove-ADAuthenticationPolicy SambaAD-Test-Protected -Confirm:$false
+    Assert-Live 'unprotected policy removed' (@(Get-ADAuthenticationPolicy -Filter "Name -eq 'SambaAD-Test-Protected'").Count -eq 0 -and
+        [Convert]::ToBase64String((Get-ADObject $policiesDn -Properties nTSecurityDescriptor).nTSecurityDescriptor) -eq $containerBefore)
+
+    # Silos, with a user and a computer of the test only.
+    $silo = New-ADAuthenticationPolicySilo SambaAD-Test-Silo -UserAuthenticationPolicy SambaAD-Test-Policy -ComputerAuthenticationPolicy $policy.DistinguishedName -Description 'silo' -PassThru
+    $read = Get-ADAuthenticationPolicySilo SambaAD-Test-Silo -Properties *
+    Assert-Live 'New-ADAuthenticationPolicySilo' ($silo -is [SambaAD.Management.ADAuthenticationPolicySilo] -and $read.Enforce -eq $false -and
+        $read.UserAuthenticationPolicy -eq $policy.DistinguishedName -and $read.ComputerAuthenticationPolicy -eq $policy.DistinguishedName -and
+        $null -eq $read.ServiceAuthenticationPolicy -and $read.Description -eq 'silo')
+    Assert-Refused 'silo name taken, as samba-tool' { New-ADAuthenticationPolicySilo SambaAD-Test-Silo } 'ADIdentityAlreadyExistsException' 'Authentication silo SambaAD-Test-Silo already exists.'
+    $siloUser = New-ADUser -Name 'Silo User' -SamAccountName sadtest-silouser -Path $base -PassThru
+    $siloComputer = New-ADComputer -Name sadtest-silopc -Path $base -PassThru
+    Assert-Live 'silo accounts under the test OU' ($siloUser.DistinguishedName -like "*,$base" -and $siloComputer.DistinguishedName -like "*,$base")
+    Grant-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account sadtest-silouser
+    Grant-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account 'sadtest-silopc$'
+    $members = @((Get-ADAuthenticationPolicySilo SambaAD-Test-Silo).Members)
+    Assert-Live 'Grant-ADAuthenticationPolicySiloAccess' ($members.Count -eq 2 -and $members -contains $siloUser.DistinguishedName -and $members -contains $siloComputer.DistinguishedName)
+    Assert-Refused 'access granted twice, as samba-tool' { Grant-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account sadtest-silouser } 'ADException' 'Failed to grant access to silo member'
+    Set-ADAccountAuthenticationPolicySilo sadtest-silouser -AuthenticationPolicySilo SambaAD-Test-Silo -AuthenticationPolicy SambaAD-Test-Policy
+    $read = Get-ADUser sadtest-silouser -Properties AuthenticationPolicySilo, AuthenticationPolicy
+    Assert-Live 'Set-ADAccountAuthenticationPolicySilo' ("$($read.AuthenticationPolicySilo)" -eq $silo.DistinguishedName -and "$($read.AuthenticationPolicy)" -eq $policy.DistinguishedName)
+    Assert-Live 'silo and policy back links' (@((Get-ADAuthenticationPolicySilo SambaAD-Test-Silo -Properties AppliesTo).AppliesTo) -contains $siloUser.DistinguishedName -and
+        @((Get-ADAuthenticationPolicy SambaAD-Test-Policy -Properties AppliesTo).AppliesTo) -contains $siloUser.DistinguishedName)
+    Revoke-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account 'sadtest-silopc$' -Confirm:$false
+    $warnings = @(Set-ADAccountAuthenticationPolicySilo 'sadtest-silopc$' -AuthenticationPolicySilo SambaAD-Test-Silo 3>&1)
+    Assert-Live 'an account assigned to a silo it is not a member of is warned of' ($warnings.Count -eq 1 -and "$($warnings[0])" -like '*not one of its members*') "got $warnings"
+    Assert-Refused 'access revoked twice, as samba-tool' { Revoke-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account 'sadtest-silopc$' -Confirm:$false } 'ADException' 'Failed to revoke silo member'
+    Set-ADAuthenticationPolicySilo SambaAD-Test-Silo -Enforce $true -ComputerAuthenticationPolicy $null -Description 'enforced'
+    $read = Get-ADAuthenticationPolicySilo SambaAD-Test-Silo -Properties Description
+    Assert-Live 'Set-ADAuthenticationPolicySilo' ($read.Enforce -eq $true -and $null -eq $read.ComputerAuthenticationPolicy -and $read.Description -eq 'enforced')
+    Assert-Live 'silos by filter' ((@(Get-ADAuthenticationPolicySilo -Filter "UserAuthenticationPolicy -eq 'SambaAD-Test-Policy'").Name -join ',') -eq 'SambaAD-Test-Silo')
+    Assert-Refused 'back link not written' { Set-ADAuthenticationPolicySilo SambaAD-Test-Silo -Replace @{ 'msDS-AssignedAuthNPolicySiloBL' = $siloUser.DistinguishedName } } 'ADException'
+
+    # Unassigned and revoked first, then everything removed.
+    Set-ADAccountAuthenticationPolicySilo sadtest-silouser -AuthenticationPolicySilo $null -AuthenticationPolicy $null
+    Set-ADAccountAuthenticationPolicySilo 'sadtest-silopc$' -AuthenticationPolicySilo $null
+    Revoke-ADAuthenticationPolicySiloAccess SambaAD-Test-Silo -Account sadtest-silouser -Confirm:$false
+    $read = Get-ADUser sadtest-silouser -Properties AuthenticationPolicySilo, AuthenticationPolicy
+    Assert-Live 'accounts unassigned and revoked' ($null -eq $read.AuthenticationPolicySilo -and $null -eq $read.AuthenticationPolicy -and
+        $null -eq (Get-ADComputer sadtest-silopc -Properties AuthenticationPolicySilo).AuthenticationPolicySilo -and
+        @((Get-ADAuthenticationPolicySilo SambaAD-Test-Silo).Members).Count -eq 0)
+    Remove-ADAuthenticationPolicySilo SambaAD-Test-Silo -Confirm:$false
+    Remove-ADAuthenticationPolicy SambaAD-Test-Policy -Confirm:$false
+    Remove-ADCentralAccessPolicy SambaAD-Test-CAP -Confirm:$false
+    Remove-ADCentralAccessPolicy SambaAD-Test-CAP2 -Confirm:$false
+    Remove-ADCentralAccessRule SambaAD-Test-Rule -Confirm:$false
+    Remove-ADClaimTransformPolicy SambaAD-Test-Transform -Confirm:$false
+    Remove-ADClaimTransformPolicy SambaAD-Test-Transform2 -Confirm:$false
+    Remove-ADResourcePropertyList SambaAD-Test-List -Confirm:$false
+    Remove-ADResourceProperty SambaAD-Test-Property -Confirm:$false
+    Remove-ADResourceProperty SambaAD-Test-Property2 -Confirm:$false
+    Remove-ADClaimType SambaAD-Test-Issued -WhatIf
+    Assert-Live 'Remove-ADClaimType -WhatIf keeps it' (@(Get-ADClaimType -Filter "DisplayName -eq 'SambaAD-Test-Issued'").Count -eq 1)
+    Remove-ADClaimType SambaAD-Test-Issued -Force
+    Remove-ADClaimType SambaAD-Test-Certificate -Confirm:$false
+    Remove-ADClaimType SambaAD-Test-Title2 -Confirm:$false
+    Assert-Live 'objects of the Services container removed' (@(& $findServices).Count -eq 0)
+    Remove-ADUser sadtest-silouser -Confirm:$false
+    Remove-ADComputer sadtest-silopc -Confirm:$false
+
     # Removal.
     Remove-ADUser sadtest-template -Confirm:$false
     Remove-ADComputer sadtest-pc -Confirm:$false
@@ -485,7 +687,36 @@ finally {
     if ((& $findPolicies).Count -gt 0) {
         $script:failures.Add('cleanup: a SambaAD-Test-PSO password policy is still there')
     }
+    # Accounts of the test unassigned, silos revoked, then the objects of the
+    # Services container removed, unprotected first where they are.
     $left = & $find
+    if ($left) {
+        foreach ($account in Get-ADObject -LDAPFilter '(|(msDS-AssignedAuthNPolicySilo=*)(msDS-AssignedAuthNPolicy=*))' -SearchBase $left.DistinguishedName) {
+            try {
+                Set-ADAccountAuthenticationPolicySilo $account.DistinguishedName -AuthenticationPolicySilo $null -AuthenticationPolicy $null
+            } catch {
+                $script:failures.Add("cleanup: $($account.DistinguishedName): $_")
+            }
+        }
+    }
+    foreach ($object in & $findServices) {
+        try {
+            if ($object.ObjectClass -eq 'msDS-AuthNPolicySilo') {
+                foreach ($member in (Get-ADAuthenticationPolicySilo $object.DistinguishedName).Members) {
+                    Revoke-ADAuthenticationPolicySiloAccess $object.DistinguishedName -Account $member -Confirm:$false
+                }
+            }
+            if ($object.ProtectedFromAccidentalDeletion) {
+                Set-ADObject $object.DistinguishedName -ProtectedFromAccidentalDeletion $false
+            }
+            Remove-ADObject $object.DistinguishedName -Confirm:$false
+        } catch {
+            $script:failures.Add("cleanup: $($object.DistinguishedName): $_")
+        }
+    }
+    if (@(& $findServices).Count -gt 0) {
+        $script:failures.Add('cleanup: a SambaAD-Test object of the Services container is still there')
+    }
     if ($left) {
         foreach ($object in Get-ADObject -LDAPFilter '(objectClass=*)' -SearchBase $left.DistinguishedName -Properties ProtectedFromAccidentalDeletion) {
             if ($object.ProtectedFromAccidentalDeletion) {
