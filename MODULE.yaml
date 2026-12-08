@@ -1,6 +1,6 @@
 name: samba-powershell
 summary: The Active Directory cmdlets of the Windows module on Linux, for Samba AD, over Active Directory Web Services.
-version: 0.3.0
+version: 0.4.0
 language:
   primary: csharp
   exceptions:
