@@ -28,3 +28,33 @@ Description: Harden Box for Samba AD, PowerShell cmdlets for Samba Active Direct
  cmdlet takes -Server, since a Samba controller is not found through the
  locator.
 
+Package: samba-powershell
+Architecture: all
+Version: 0.4.0-1
+Priority: optional
+Section: admin
+Maintainer: CaracalC <martin.ptit@gmail.com>
+Installed-Size: 621
+Depends: libgssapi-krb5-2, powershell (>= 7.4)
+Recommends: krb5-user
+Filename: pool/main/s/samba-powershell/samba-powershell_0.4.0-1_all.deb
+Size: 155132
+MD5sum: 315cde96a877a748d99d18a9e5e593eb
+SHA1: e8dcb9bd9ed309de464018558b1284c822cb8906
+SHA256: 98cb451260f33c4938cd11512a9f404ca8805a7c6c0ad1f37e94e14b76fe6df9
+SHA512: 9e1a368fbdd62c7524087626c00851fe3826713baeef04fc2e6023938c2471faa5a640aa8aad65b622b59f1f137505089b36e13bffb46b91ee0b7b2d371babf3
+Homepage: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Powershell
+Description: Harden Box for Samba AD, PowerShell cmdlets for Samba Active Directory
+ Harden Box for Samba AD is the SambaAD PowerShell module. It provides the
+ cmdlets of the Windows ActiveDirectory module, with the same names and
+ parameters, such as Get-ADUser, Get-ADComputer, Get-ADGroup and Get-ADObject,
+ on Linux, so a Samba domain can be administered from a terminal without a
+ Windows workstation.
+ .
+ Every user of the machine loads it with Import-Module SambaAD, or by naming a
+ cmdlet. The cmdlets talk to the Active Directory Web Services of the domain
+ controller, as the Windows module does, authenticated with the caller's
+ Kerberos ticket; the controller runs the samba-adws service for that. Every
+ cmdlet takes -Server, since a Samba controller is not found through the
+ locator.
+
