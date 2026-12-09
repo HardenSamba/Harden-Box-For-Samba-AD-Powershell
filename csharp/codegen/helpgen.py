@@ -22,6 +22,9 @@ import pathlib
 import re
 import sys
 
+# The modules it imports write no bytecode cache, which would leave the tree
+# changed after a run: CI compares it with what is committed.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import generate  # noqa: E402

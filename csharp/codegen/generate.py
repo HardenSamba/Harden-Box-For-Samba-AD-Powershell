@@ -411,6 +411,8 @@ def main() -> int:
 if __name__ == "__main__":
     STATUS = main()
     # The help describes the cmdlets just written, so it is written with them.
+    # Importing it writes no bytecode cache, which would leave the tree changed.
+    sys.dont_write_bytecode = True
     import helpgen
 
     sys.exit(STATUS or helpgen.run())
