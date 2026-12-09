@@ -11,7 +11,10 @@ returns something that only looks like the Windows answer.
 
 `csharp/codegen/cmdlets.json` records the Windows module's surface from
 Microsoft Learn, and the cmdlet classes are generated from it
-([architecture.md](architecture.md#code-generation)).
+([architecture.md](architecture.md#code-generation)). So is the syntax of the
+help `Get-Help` shows, whose text and examples are adapted from Microsoft's
+documentation ([architecture.md](architecture.md#help)); the notes there that
+begin with `SambaAD:` sum up the differences this document details.
 `tests/test_cmdlet_surface.ps1` imports the built module and checks, for every
 cmdlet of the inventory:
 

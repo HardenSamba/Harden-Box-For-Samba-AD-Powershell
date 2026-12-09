@@ -44,10 +44,16 @@ of samba-adws, and the Debian package does not depend on it.
 
 - C# for `net8.0`, compiled against the PowerShell 7.4 and WCF 6.2 reference
   packages. The module uses the WCF client that `pwsh` ships and ships no
-  runtime dependency of its own: the module is `SambaAD.psd1` and `SambaAD.dll`.
-- `csharp/SambaAD/Generated/` is written only by `csharp/codegen/generate.py`.
-  Change `cmdlets.json` or the generator and run it; never edit the output by
-  hand.
+  runtime dependency of its own: the module is `SambaAD.psd1` and `SambaAD.dll`,
+  with its help in `en-US/` and `NOTICE`.
+- `csharp/SambaAD/Generated/` and `csharp/module/en-US/SambaAD.dll-Help.xml`
+  are written only by `csharp/codegen/generate.py`, which runs `helpgen.py`.
+  Change `cmdlets.json`, the help pages in `csharp/help/en-US/` or the
+  generators and run it; never edit the output by hand.
+- The help is adapted from Microsoft's documentation, under CC BY 4.0 for the
+  text and MIT for the code of the examples: keep the attribution in `NOTICE`
+  and in every cmdlet's help, and keep every example to what the cmdlet and
+  Samba do, with `-Server`.
 - Parameter parity with the Windows module is checked by
   `tests/test_cmdlet_surface.ps1`: every cmdlet, parameter set, name, type,
   mandatory flag, position, pipeline binding and alias.
@@ -76,9 +82,9 @@ of samba-adws, and the Debian package does not depend on it.
 
 - `tools/build_module.sh` builds with warnings as errors.
 - The offline tests pass: `tests/test_cmdlet_surface.ps1`,
-  `tests/test_filter.ps1` and `tests/test_install.ps1`.
-- `python3 csharp/codegen/generate.py` leaves `csharp/SambaAD/Generated/`
-  unchanged.
+  `tests/test_filter.ps1`, `tests/test_help.ps1` and `tests/test_install.ps1`.
+- `python3 csharp/codegen/generate.py` leaves `csharp/SambaAD/Generated/`,
+  `csharp/module/SambaAD.psd1` and `csharp/module/en-US/` unchanged.
 - `modulekit validate .` passes, where modulekit is available.
 - Tests run on plain Debian in CI, never on a HardenSamba image.
 

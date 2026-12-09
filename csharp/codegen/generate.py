@@ -10,7 +10,8 @@ names, types, positions, pipeline bindings and aliases listed there, plus
 IMPLEMENTED derives from the hand-written base class that carries its logic;
 one listed in PARTIAL gets its ProcessRecord from a hand-written part of the
 same partial class; every other one stops with a NotImplemented error naming
-what is missing.
+what is missing. It writes csharp/module/SambaAD.psd1 from its template, then
+runs helpgen.py, which writes the help, csharp/module/en-US/SambaAD.dll-Help.xml.
 """
 
 from __future__ import annotations
@@ -408,4 +409,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    STATUS = main()
+    # The help describes the cmdlets just written, so it is written with them.
+    import helpgen
+
+    sys.exit(STATUS or helpgen.run())

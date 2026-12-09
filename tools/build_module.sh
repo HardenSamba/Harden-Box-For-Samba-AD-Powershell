@@ -9,7 +9,8 @@
 # repository) and, the first time, access to nuget.org for the reference
 # assemblies of PowerShell and of its WCF client, which the module compiles
 # against and does not ship: the pwsh that loads it provides them. The folder
-# it leaves is the whole module: SambaAD.psd1, SambaAD.dll and LICENSE.
+# it leaves is the whole module: SambaAD.psd1, SambaAD.dll, the help Get-Help
+# reads in en-US/SambaAD.dll-Help.xml, LICENSE and NOTICE.
 
 set -eu
 
@@ -34,5 +35,8 @@ rm -rf "$DESTINATION"
 mkdir -p "$DESTINATION"
 install -m 0644 "$OUTPUT/SambaAD.dll" "$DESTINATION/SambaAD.dll"
 install -m 0644 "$ROOT/csharp/module/SambaAD.psd1" "$DESTINATION/SambaAD.psd1"
+install -d -m 0755 "$DESTINATION/en-US"
+install -m 0644 "$ROOT/csharp/module/en-US/SambaAD.dll-Help.xml" "$DESTINATION/en-US/SambaAD.dll-Help.xml"
 install -m 0644 "$ROOT/LICENSE" "$DESTINATION/LICENSE"
+install -m 0644 "$ROOT/NOTICE" "$DESTINATION/NOTICE"
 echo "build_module: built $DESTINATION"

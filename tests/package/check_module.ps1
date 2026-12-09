@@ -8,8 +8,8 @@ param(
 
 # Run in a fresh pwsh, with no Import-Module: the cmdlets must complete their
 # parameter names before anything loaded the module, resolve from the installed
-# module alone, be listed where the installation put them, and reach the
-# module, whose read with no server stops before contacting anything.
+# module alone, be listed where the installation put them, show their help, and
+# reach the module, whose read with no server stops before contacting anything.
 $ErrorActionPreference = 'Stop'
 
 if (Get-Module -Name SambaAD) {
@@ -30,6 +30,14 @@ $listed = @(Get-Module -ListAvailable -Name SambaAD)
 if ($listed.Count -ne 1 -or $listed[0].ModuleBase -ne $ModuleBase) {
     throw "Get-Module -ListAvailable SambaAD lists '$($listed.ModuleBase -join "', '")', not '$ModuleBase'."
 }
+$help = Get-Help -Name Set-ADGroup -Examples
+if ($help -isnot [System.Management.Automation.PSObject] -or -not $help.PSObject.Properties['examples'] -or
+    -not @($help.examples.example).Count) {
+    throw 'Get-Help Set-ADGroup -Examples shows no example: the help of the module is not found.'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $ModuleBase 'NOTICE') -PathType Leaf)) {
+    throw "The module at $ModuleBase has no NOTICE."
+}
 $failure = $null
 try {
     Get-ADUser -Identity 'CN=Nobody,DC=example,DC=com'
@@ -39,4 +47,4 @@ try {
 if (-not $failure -or $failure.FullyQualifiedErrorId -notlike "$ExpectedErrorId*") {
     throw "The module answered '$($failure.FullyQualifiedErrorId)', not $ExpectedErrorId."
 }
-Write-Output "SambaAD at ${ModuleBase}: completion, autoload, listing and first refusal checked."
+Write-Output "SambaAD at ${ModuleBase}: completion, autoload, listing, help and first refusal checked."
