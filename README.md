@@ -129,7 +129,7 @@ What is in this repository today:
 | The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 9 cmdlets, implemented by the waves above |
 | 38 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount`, the password replication policy, the sites, subnets, site links, bridges and connections, and the claim types, resource properties, central access rules and policies, transformation policies, authentication policies and silos; 93 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels, the password replication policy, the sites, subnets, site links, bridges and connections, a server moved between sites, and the claims, central access and authentication policy objects with silo access and assignment | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
-| Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any run on Windows |
+| Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any read or write of a directory from Windows: CI only builds the module there and runs the cmdlet surface, help and installer tests |
 | Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; releases since 0.3.0, published in a signed APT archive and on the PowerShell Gallery; this version is 0.5.0 | The package in the ecosystem's archive, `hardensamba-apt` |
 | A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
 | `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
@@ -228,7 +228,7 @@ Taken from `MODULE.yaml`, which is the authoritative declaration, and
 | Requirement | Value | Why |
 |---|---|---|
 | Operating system | Debian, plain | The module must install and run without the HardenSamba image; only Debian 13 has been tried |
-| PowerShell | 7.4 or later, package `powershell` | The minimum the manifest declares; only PowerShell 7.7 on Linux has run the module |
+| PowerShell | 7.4 or later, package `powershell` | The minimum the manifest declares; only PowerShell 7.7 on Linux has run the module against a directory, and the `windows` CI job runs the cmdlet surface, help and installer tests in the PowerShell of `windows-latest` |
 | Kerberos | `libgssapi-krb5-2`; `krb5-user` recommended, for `kinit` | Kerberos from .NET on Linux, and a ticket to authenticate with |
 | Samba AD domain | Required | The module administers a directory; it has nothing to do without one |
 | Module dependencies | `samba-adws`, on the domain controller | The cmdlets speak ADWS on TCP 9389, which samba-adws serves; the machine running the cmdlets needs nothing of it |
@@ -323,11 +323,12 @@ to install or does not import never replaces one that does. It refuses to
 replace what is not its own, such as the package's link or a module that
 `Install-Module` installed.
 
-Nothing has been run on Windows yet. The `windows` CI job is set up to build the
-module and run the cmdlet surface and installer tests there; it has never run,
-so treat Windows as untested until it has passed. The files are not signed, so
-the execution policy must let local scripts run, and a downloaded copy must be
-unblocked first. Reading a directory from Windows has not been tried.
+On Windows, only the build and tests that contact no directory have run. The
+`windows` CI job builds the module on `windows-latest` and runs the cmdlet
+surface, help and installer tests there, and it passes. Reading or writing a
+directory from Windows has not been tried. The files are not signed, so the
+execution policy must let local scripts run, and a downloaded copy must be
+unblocked first.
 [`docs/packaging.md`](docs/packaging.md#the-standalone-module) has the details.
 
 ### Building
@@ -641,7 +642,7 @@ passes with extra software installed is a defect in the test.
   `tests/test_install.ps1`.
 - `windows`, on `windows-latest`, builds the module and runs
   `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
-  `tests/test_install.ps1`. It has never run.
+  `tests/test_install.ps1`. It passes, and it reads and writes no directory.
 - `package` builds the `.deb` and runs lintian in one `debian:stable`
   container, then installs, exercises and removes the package, the standalone
   module and the gallery layout in a fresh one, and installs from a throwaway
@@ -661,7 +662,8 @@ is not a condition of merging here.
 What has been verified, outside CI: the live tests passed 186 of 186 and 186 of
 186 against the lab controller; in a Debian 13 container the package builds, passes lintian and
 its tests, and installs, works and removes for root and for `nobody`; and the
-installer tests pass. Nothing has run on Windows.
+installer tests pass. On Windows, only the `windows` CI job has run: no
+directory has been read or written from Windows.
 
 ### Layout
 

@@ -24,7 +24,9 @@ why, how to install it each way, and what the package and CI check.
 
 `PowerShellVersion = '7.4'` in the manifest is the minimum the module declares.
 It compiles against the reference assemblies of PowerShell 7.4 and of WCF 6.2;
-only PowerShell 7.7 on Linux has run it.
+only PowerShell 7.7 on Linux has run it against a directory. The `windows` CI
+job imports it, for the cmdlet surface, help and installer tests, in the
+PowerShell of the `windows-latest` image.
 
 ## PowerShell and the .NET SDK are not in Debian stable
 
@@ -354,11 +356,12 @@ list.
   answers a bare `Get-ADUser`; `ActiveDirectory\Get-ADUser` and
   `SambaAD\Get-ADUser` reach each one. `-Scope CurrentUser`, or `-Destination`
   with an explicit `Import-Module`, keeps SambaAD to those who ask for it.
-- Nothing has been run on Windows yet. A `windows` job of CI is set up to build
-  the module and run `tests/test_cmdlet_surface.ps1` and `tests/test_install.ps1`
-  there; it has never run. Until it has passed, treat the installation on
-  Windows as untested. Reading a directory from Windows, through the WCF client
-  and Windows' own Kerberos, has not been tried either.
+- On Windows, only the build and tests that contact no directory have run. The
+  `windows` job of CI builds the module on `windows-latest` and runs
+  `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
+  `tests/test_install.ps1` there, and it passes. Reading or writing a directory
+  from Windows, through the WCF client and Windows' own Kerberos, has not been
+  tried.
 
 ### One installation per system
 
@@ -437,7 +440,7 @@ module and runs `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
 `tests/test_install.ps1`,
 where the installer cases that need a POSIX file system or a redirected home
 are skipped. It is the only job that builds, imports and installs the module on
-Windows, and it has not run yet.
+Windows, and it passes. It reads and writes no directory.
 
 The `package` job runs `debian:stable` containers in turn over the checkout, so
 each test starts from a system that never saw a build tool, without passing
@@ -518,16 +521,19 @@ One tag is suppressed by name:
 
 ## Not done yet
 
-- 21 cmdlets read the directory; `docs/cmdlets.md` lists them. The 119 others that a Samba controller can back
-  are exported with the Windows module's parameters and raise
-  `System.NotImplementedException` naming themselves; the 11 it cannot back
-  raise `ADNotSupportedException` saying why; `OUT_OF_REACH` in
-  `csharp/codegen/generate.py` lists them with the reason.
+- 38 cmdlets read the directory and 93 write to it; `docs/cmdlets.md` lists
+  them. The 9 others that a Samba controller can back are exported with the
+  Windows module's parameters and raise `System.NotImplementedException` naming
+  themselves; the 11 it cannot back raise `ADNotSupportedException` saying why;
+  `OUT_OF_REACH` in `csharp/codegen/generate.py` lists them with the reason.
 - No format data (`Format.ps1xml`) is shipped yet, so PowerShell's default rule
   picks each view: a list for an object of more than four properties.
 - There is no `AD:` drive.
 - `-Credential` has not been tested.
-- Nothing has run on Windows, and no PowerShell but 7.7 on Linux.
+- No directory has been read or written from Windows: there, only the
+  `windows` CI job runs, which builds the module and runs the cmdlet surface,
+  help and installer tests. Against a directory, no PowerShell but 7.7 on Linux
+  has run.
 - The ticket also asks for argument completers for `-Identity`, `-Properties`
   and `-SearchBase`. Parameter names complete, which the package check covers;
   completing values does not yet, and is tracked in
