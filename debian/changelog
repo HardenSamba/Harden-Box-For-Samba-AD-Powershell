@@ -1,3 +1,24 @@
+samba-powershell (0.5.0-1) unstable; urgency=medium
+
+  * Give every cmdlet its help: Get-Help showed the syntax alone, and now
+    shows the synopsis, the description, the text of each parameter and
+    430 examples for the 151 cmdlets, in en-US/SambaAD.dll-Help.xml.
+  * The help is adapted from Microsoft's documentation of the Windows
+    ActiveDirectory module. Every example names a domain controller, with
+    -Server, or with -Destination for Sync-ADObject, which has no -Server,
+    and does only what SambaAD and Samba do; notes that begin with
+    "SambaAD:" say where the module behaves differently, and the 20 cmdlets
+    that are not implemented or that Samba cannot back show the error they
+    raise.
+  * Install NOTICE in the module's folder,
+    /usr/share/samba-powershell/Modules/SambaAD, whose en-US folder holds
+    the help. NOTICE and debian/copyright give the attribution and the
+    licences of Microsoft's material: CC-BY-4.0 for the text and Expat for
+    the code of the examples.
+  * Check the help of every cmdlet and its examples at build time.
+
+ -- CaracalC <martin.ptit@gmail.com>  Thu, 10 Dec 2026 14:42:45 +0100
+
 samba-powershell (0.4.0-1) unstable; urgency=medium
 
   * Implement 62 more cmdlets: 38 cmdlets now read the directory and 93
