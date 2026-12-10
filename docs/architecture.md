@@ -42,9 +42,13 @@ speaks. The module uses that client directly:
   6.2 (`System.ServiceModel.NetTcp` and `System.ServiceModel.Primitives`
   6.2.0), with `ExcludeAssets="runtime"`, and ships none of them: the `pwsh`
   that loads the module provides them. The module folder is `SambaAD.psd1`,
-  `SambaAD.dll` and `LICENSE`. Only PowerShell 7.7 on Linux has run it, whose
-  `System.ServiceModel.NetTcp` is assembly version 10.0; that 7.4 to 7.6 load
-  it as well follows from the manifest's minimum and has not been tried.
+  `SambaAD.dll` and `LICENSE`. Only PowerShell 7.7 on Linux has run it against
+  a directory, whose `System.ServiceModel.NetTcp` is assembly version 10.0. The
+  `windows` CI job imports it, for the cmdlet surface, help and installer
+  tests, which open no connection, in the PowerShell of the `windows-latest`
+  image: 7.6.10 in the image of 29 November 2026. That 7.4 to 7.6 reach a
+  directory through it as well follows from the manifest's minimum and has not
+  been tried.
 - **The same protocol stack as Microsoft's module.** The Windows
   `ActiveDirectory` module talks to ADWS over `net.tcp`, SOAP 1.2 and
   WS-Addressing 1.0, with Windows (Negotiate) stream security. This module
@@ -475,5 +479,7 @@ Get-ADUser Administrator | Get-Member
 
 What has run: `tests/test_live.ps1` passes its 66 read-only checks against the
 lab controller, from PowerShell 7.7 on Linux; the offline tests pass on Linux.
-Nothing has run on Windows, and the `windows` CI job has never run. The offline
-tests do not stand for a live run, which is reported separately.
+On Windows, the `windows` CI job builds the module and passes the cmdlet
+surface, help and installer tests; no directory has been read or written from
+Windows. The offline tests do not stand for a live run, which is reported
+separately.

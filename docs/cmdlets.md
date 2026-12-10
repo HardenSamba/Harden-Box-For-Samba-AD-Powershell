@@ -28,8 +28,8 @@ It also fails on any exported command that is not in the inventory. It does
 not fail on a parameter the Windows cmdlet lacks, which is how the added
 `-Server` passes. Types are compared by their short name: the module's
 `SambaAD.Management.ADUser` stands where Windows has
-`Microsoft.ActiveDirectory.Management.ADUser`. The test passes on Linux; it has
-not run on Windows.
+`Microsoft.ActiveDirectory.Management.ADUser`. The test passes on Linux, and on
+Windows in the `windows` CI job.
 
 ```powershell
 pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
@@ -1318,4 +1318,5 @@ Besides the cmdlets:
 - the `AD:` drive provider;
 - a test of `-Credential`;
 - error parity with Windows beyond the cases listed under [Errors](#errors);
-- a run on Windows, and of the `windows` CI job.
+- a read or write of a directory from Windows: the `windows` CI job only builds
+  the module there and runs the cmdlet surface, help and installer tests.

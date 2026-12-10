@@ -3,8 +3,9 @@ Tests must run on a plain Debian system, without the HardenSamba image.
 Every PowerShell test loads the module `tools/build_module.sh` built, in
 `build/module/SambaAD`, unless it takes `-ModulePath`; build it first. That
 needs the .NET 8 SDK, and nuget.org the first time; `docs/packaging.md` says how
-to install both it and PowerShell 7.4 or later. Only PowerShell 7.7 on Linux has
-run them.
+to install both it and PowerShell 7.4 or later. PowerShell 7.7 on Linux has run
+them all; the `windows` CI job runs `test_cmdlet_surface.ps1`, `test_help.ps1`
+and `test_install.ps1` in the PowerShell of the `windows-latest` image.
 
 ## Offline
 
@@ -53,8 +54,8 @@ it must not replace or cannot name safely, installs into names that need
 quoting and for one user under a throwaway home, and removes what it installed.
 It needs PowerShell and the built module only, runs unprivileged and writes
 nowhere else. It is written for Linux and for Windows, where the cases that need
-a POSIX file system or a redirected home are skipped; on Windows it has not run
-yet.
+a POSIX file system or a redirected home are skipped; the `windows` CI job runs
+it on `windows-latest`, and it passes there.
 
 ```bash
 pwsh -NoProfile -File tests/test_install.ps1
