@@ -111,10 +111,10 @@ every package build downloads the reference packages from nuget.org and fails
 without access to it.
 
 The build then runs the offline tests, `tests/test_cmdlet_surface.ps1`,
-`tests/test_filter.ps1` and `tests/test_sddl.ps1`, against the built module, unless
-`DEB_BUILD_OPTIONS=nocheck` is set. When `pwsh` is not installed it says so and
-skips them; `powershell` is a build dependency only for them, which the
-`<!nocheck>` profile marks.
+`tests/test_filter.ps1`, `tests/test_sddl.ps1` and `tests/test_help.ps1`, against
+the built module, unless `DEB_BUILD_OPTIONS=nocheck` is set. When `pwsh` is not
+installed it says so and skips them; `powershell` is a build dependency only for
+them, which the `<!nocheck>` profile marks.
 
 The module is compiled IL, the same on every architecture, so the package is
 `Architecture: all`.

@@ -80,8 +80,9 @@ What HardenSamba changed
 
 HardenSamba adapted the material for SambaAD:
 
-- Every example names a domain controller with -Server, which every SambaAD
-  cmdlet needs, and only parameters and parameter sets the cmdlet has.
+- Every example names a domain controller, which every SambaAD cmdlet needs:
+  with -Server, or with -Destination for Sync-ADObject, which has no -Server.
+  It uses only parameters and parameter sets the cmdlet has.
 - Examples that rely on what SambaAD or a Samba domain controller does not do
   were rewritten or removed: AD LDS instances, the Active Directory Recycle
   Bin, credentials other than the caller's Kerberos ticket, Windows paths and
