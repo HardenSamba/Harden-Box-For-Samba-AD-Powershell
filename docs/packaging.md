@@ -1,7 +1,9 @@
 # Packaging and installation
 
-The module is one folder: `SambaAD.psd1`, its manifest, and `SambaAD.dll`, the
-compiled cmdlets. They talk to the Active Directory Web Services (ADWS) of a
+The module is one folder: `SambaAD.psd1`, its manifest, `SambaAD.dll`, the
+compiled cmdlets, and `en-US/SambaAD.dll-Help.xml`, the help `Get-Help` shows,
+with `NOTICE`, the attribution of the Microsoft documentation that help adapts.
+The cmdlets talk to the Active Directory Web Services (ADWS) of a
 Samba domain controller, served by
 [samba-adws](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS), through
 the WCF net.tcp client that PowerShell 7 ships, authenticated with the caller's
@@ -72,7 +74,8 @@ sh tools/build_module.sh            # leaves build/module/SambaAD
 
 `tools/build_module.sh` runs `dotnet build` on `csharp/SambaAD/SambaAD.csproj`
 and assembles the module in `build/module/SambaAD`, or in the directory given as
-its argument: `SambaAD.psd1`, `SambaAD.dll` and `LICENSE`. The project
+its argument: `SambaAD.psd1`, `SambaAD.dll`, `en-US/SambaAD.dll-Help.xml`,
+`LICENSE` and `NOTICE`. The project
 references `System.Management.Automation` 7.4.0 and `System.ServiceModel.NetTcp`
 and `System.ServiceModel.Primitives` 6.2.0 for compilation only; the module
 ships none of them, and the `pwsh` that loads it provides them. The first build
@@ -124,7 +127,7 @@ maintainer scripts link it into that directory:
 
 | Path | What | Placed by |
 |---|---|---|
-| `/usr/share/samba-powershell/Modules/SambaAD/` | the module: `SambaAD.psd1`, `SambaAD.dll` | `debian/rules` |
+| `/usr/share/samba-powershell/Modules/SambaAD/` | the module: `SambaAD.psd1`, `SambaAD.dll`, `en-US/SambaAD.dll-Help.xml` and `NOTICE` | `debian/rules` |
 | `/usr/local/share/powershell/Modules/SambaAD` | a link to the directory above | `postinst`, removed by `postrm` |
 | `/usr/share/doc/samba-powershell/` | changelog and copyright | debhelper |
 
@@ -261,8 +264,8 @@ Import-Module SambaAD
 ```
 
 `Install-Module` copies one folder and nothing else.
-`tools/build_gallery_module.sh` stages that folder, `SambaAD.psd1`, `SambaAD.dll`
-and `LICENSE`, building the module first when `build/module/SambaAD` holds none,
+`tools/build_gallery_module.sh` stages that folder, `SambaAD.psd1`, `SambaAD.dll`,
+`en-US/SambaAD.dll-Help.xml`, `LICENSE` and `NOTICE`, building the module first when `build/module/SambaAD` holds none,
 and writes it readable by everyone whatever the umask. A gallery cannot install
 a Debian package, so `libgssapi-krb5-2` and `krb5-user` must be installed first,
 which contract rule 7.2 requires anyway.
@@ -275,8 +278,8 @@ into files dpkg owns.
 ## The standalone module
 
 `Install-SambaAD.ps1`, at the repository root, installs Harden Box for Samba AD
-as one standalone folder, `SambaAD`, holding `SambaAD.psd1` and `SambaAD.dll`,
-the same layout the gallery ships. It is a PowerShell script, so it runs
+as one standalone folder, `SambaAD`, holding `SambaAD.psd1`, `SambaAD.dll`, the
+help, `LICENSE` and `NOTICE`, the same layout the gallery ships. It is a PowerShell script, so it runs
 wherever PowerShell 7.4 or later does and needs neither `sh` nor a package
 manager. It installs the module `tools/build_module.sh` left in
 `build/module/SambaAD`, so build it first, or a folder staged earlier and given
@@ -422,15 +425,16 @@ Each of its three jobs fails when any step fails.
 The `module` job, in a `debian:stable` container, installs the .NET SDK and
 PowerShell by the documented steps above, then:
 
-1. runs `csharp/codegen/generate.py` and fails if the generated C# differs from
-   what is committed, so `csharp/SambaAD/Generated/` cannot drift from
-   `csharp/codegen/cmdlets.json`;
+1. runs `csharp/codegen/generate.py` and fails if the generated C#, manifest or
+   help differs from what is committed, so `csharp/SambaAD/Generated/` cannot
+   drift from `csharp/codegen/cmdlets.json`, nor the help from its pages;
 2. builds the module with `tools/build_module.sh`;
 3. runs `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1`,
-   `tests/test_sddl.ps1` and `tests/test_install.ps1`.
+   `tests/test_sddl.ps1`, `tests/test_help.ps1` and `tests/test_install.ps1`.
 
 The `windows` job, on `windows-latest`, installs the .NET 8 SDK, builds the
-module and runs `tests/test_cmdlet_surface.ps1` and `tests/test_install.ps1`,
+module and runs `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
+`tests/test_install.ps1`,
 where the installer cases that need a POSIX file system or a redirected home
 are skipped. It is the only job that builds, imports and installs the module on
 Windows, and it has not run yet.
@@ -463,7 +467,8 @@ package and the checkout:
    that `Get-ADUser -<Tab>` completes `-Identity`, `-Server` and `-Properties`
    before anything loaded the module, that `Get-Command Get-ADUser` resolves to
    `SambaAD`, that `Get-Module -ListAvailable SambaAD` lists the module at the
-   linked path, and that a read with no server stops with
+   linked path, that `Get-Help Set-ADGroup -Examples` shows examples and the
+   module holds its `NOTICE`, and that a read with no server stops with
    `SambaAD.ServerRequired`. It compares with `MODULE.yaml`, through
    `tests/package_paths.py`, both `dpkg -L` and every path the installation
    added to `/usr`, `/etc`, `/opt`, `/srv` and `/var`, so a maintainer script's

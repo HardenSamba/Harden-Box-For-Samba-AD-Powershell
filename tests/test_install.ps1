@@ -149,7 +149,7 @@ try {
     if (Test-Path -LiteralPath (Join-Path $module 'stale.txt')) {
         throw 'The second installation kept a file of the first.'
     }
-    foreach ($file in 'SambaAD.psd1', 'SambaAD.dll', 'LICENSE') {
+    foreach ($file in 'SambaAD.psd1', 'SambaAD.dll', 'LICENSE', 'NOTICE', 'en-US/SambaAD.dll-Help.xml') {
         if (-not (Test-Path -LiteralPath (Join-Path $module $file) -PathType Leaf)) {
             throw "The installed module lacks $file."
         }

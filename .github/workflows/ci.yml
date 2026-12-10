@@ -39,6 +39,9 @@ jobs:
       - name: Convert SDDL and claim documents
         shell: pwsh
         run: ./tests/test_sddl.ps1
+      - name: Check the help of every cmdlet and its examples
+        shell: pwsh
+        run: ./tests/test_help.ps1
       - name: Install the standalone module with Install-SambaAD.ps1
         shell: pwsh
         run: ./tests/test_install.ps1
@@ -56,6 +59,9 @@ jobs:
       - name: Compare the cmdlets with the Windows module's
         shell: pwsh
         run: ./tests/test_cmdlet_surface.ps1
+      - name: Check the help of every cmdlet and its examples
+        shell: pwsh
+        run: ./tests/test_help.ps1
       - name: Install the standalone module with Install-SambaAD.ps1
         shell: pwsh
         run: ./tests/test_install.ps1

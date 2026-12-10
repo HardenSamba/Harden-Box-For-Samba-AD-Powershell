@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
 
 # The module is compiled IL: one assembly and its manifest, the same on every
-# architecture. It is built by tools/build_module.sh, and placed under the
+# architecture, with its help and the NOTICE of the material the help adapts. It is built by tools/build_module.sh, and placed under the
 # directory postinst links into PSModulePath.
 MODULE_DIR = debian/samba-powershell/usr/share/samba-powershell/Modules/SambaAD
 BUILT = build/module/SambaAD
@@ -21,16 +21,20 @@ override_dh_auto_install:
 	install -d $(MODULE_DIR)
 	install -m 0644 $(BUILT)/SambaAD.dll $(MODULE_DIR)/SambaAD.dll
 	install -m 0644 $(BUILT)/SambaAD.psd1 $(MODULE_DIR)/SambaAD.psd1
+	install -d $(MODULE_DIR)/en-US
+	install -m 0644 $(BUILT)/en-US/SambaAD.dll-Help.xml $(MODULE_DIR)/en-US/SambaAD.dll-Help.xml
+	install -m 0644 $(BUILT)/NOTICE $(MODULE_DIR)/NOTICE
 
 # The offline tests, which need pwsh: the cmdlet surface against the Windows
-# module's, the -Filter translation and the SDDL conversion. Skipped where
-# pwsh is absent.
+# module's, the -Filter translation, the SDDL conversion and the help.
+# Skipped where pwsh is absent.
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	if command -v pwsh >/dev/null 2>&1; then \
 		pwsh -NoProfile -NonInteractive -File tests/test_cmdlet_surface.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1 && \
 		pwsh -NoProfile -NonInteractive -File tests/test_filter.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1 && \
-		pwsh -NoProfile -NonInteractive -File tests/test_sddl.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1; \
+		pwsh -NoProfile -NonInteractive -File tests/test_sddl.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1 && \
+		pwsh -NoProfile -NonInteractive -File tests/test_help.ps1 -ModulePath $(CURDIR)/$(BUILT)/SambaAD.psd1; \
 	else \
 		echo "pwsh is not installed: the offline PowerShell tests are skipped"; \
 	fi

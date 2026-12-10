@@ -293,7 +293,8 @@ Import-Module SambaAD
 
 A gallery cannot install a Debian package, so `libgssapi-krb5-2` and
 `krb5-user` must be installed first. `tools/build_gallery_module.sh` stages the
-folder the gallery ships: `SambaAD.psd1`, `SambaAD.dll` and `LICENSE`.
+folder the gallery ships: `SambaAD.psd1`, `SambaAD.dll`, the help in
+`en-US/SambaAD.dll-Help.xml`, `LICENSE` and `NOTICE`.
 
 ### The standalone module, on Linux or Windows
 
@@ -331,7 +332,7 @@ unblocked first. Reading a directory from Windows has not been tried.
 ### Building
 
 ```bash
-sh tools/build_module.sh    # leaves build/module/SambaAD: SambaAD.psd1, SambaAD.dll, LICENSE
+sh tools/build_module.sh    # leaves build/module/SambaAD: SambaAD.psd1, SambaAD.dll, en-US/, LICENSE, NOTICE
 sh tools/build_deb.sh       # leaves dist/samba-powershell_<version>_all.deb
 ```
 
@@ -379,6 +380,22 @@ Get-ADUser jdoe | Get-ADObject -Properties whenChanged
 Every other cmdlet is exported with its parameters and stops with an error
 naming itself, so a script that reaches one fails clearly instead of doing
 nothing.
+
+### Help
+
+Every cmdlet has its help, adapted from Microsoft's documentation of the
+Windows module, with examples that name a controller with `-Server` and use
+only what SambaAD and Samba do:
+
+```powershell
+Get-Help Set-ADGroup -Examples
+Get-Help New-ADUser -Full
+Get-Help Get-ADUser -Parameter Server
+```
+
+Notes that begin with `SambaAD:` say where the module behaves differently from
+the Windows one; [`docs/cmdlets.md`](docs/cmdlets.md) gives the details. The
+help is in English, in `en-US`, which PowerShell shows in every culture.
 
 ### -Server is required
 
@@ -550,6 +567,13 @@ nothing in Python runs when a cmdlet does. Never edit
 `csharp/SambaAD/Generated/` by hand. CI runs the generator and fails
 when its output differs from what is committed.
 
+The generator also runs `csharp/codegen/helpgen.py`, which writes the help,
+`csharp/module/en-US/SambaAD.dll-Help.xml`, from the pages in
+`csharp/help/en-US/` and the parameters in the inventory. Change the help in a
+page, never in the generated file; `tests/test_help.ps1` checks every cmdlet's
+help and the parameters of every example
+([`docs/architecture.md`](docs/architecture.md#help)).
+
 ### The live test
 
 `tests/test_live.ps1` runs 186 read-only checks against a real controller that
@@ -612,10 +636,11 @@ passes with extra software installed is a defect in the test.
 - `module`, in a `debian:stable` container, installs the .NET SDK and
   PowerShell from Microsoft's repository, checks that the generated code is
   current, builds the module, and runs `tests/test_cmdlet_surface.ps1`,
-  `tests/test_filter.ps1` and `tests/test_install.ps1`.
+  `tests/test_filter.ps1`, `tests/test_sddl.ps1`, `tests/test_help.ps1` and
+  `tests/test_install.ps1`.
 - `windows`, on `windows-latest`, builds the module and runs
-  `tests/test_cmdlet_surface.ps1` and `tests/test_install.ps1`. It has never
-  run.
+  `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
+  `tests/test_install.ps1`. It has never run.
 - `package` builds the `.deb` and runs lintian in one `debian:stable`
   container, then installs, exercises and removes the package, the standalone
   module and the gallery layout in a fresh one, and installs from a throwaway
@@ -648,8 +673,11 @@ installer tests pass. Nothing has run on Windows.
 | `csharp/SambaAD/Query/` | Translation of `-Filter` into LDAP |
 | `csharp/SambaAD/Cmdlets/` | Hand-written cmdlet logic: the shared base and its reading, writing and topology helpers, the `Get-AD*` reads, `Get-ADRootDSE`, the domain, forest, controller and membership cmdlets, the writes, the password policies, service accounts and password replication policy |
 | `csharp/SambaAD/Generated/` | Cmdlet classes, types and enumerations written by `generate.py`; never edited by hand |
-| `csharp/codegen/` | `cmdlets.json`, the inventory of the Windows module, and `generate.py` |
+| `csharp/codegen/` | `cmdlets.json`, the inventory of the Windows module, `generate.py`, and `helpgen.py` with its parts in `helpdoc/` |
 | `csharp/module/SambaAD.psd1` | The module manifest, written by `generate.py` from `SambaAD.psd1.in` |
+| `csharp/help/en-US/` | The help pages, one per cmdlet, adapted from Microsoft's documentation |
+| `csharp/module/en-US/` | The help `Get-Help` reads, written by `helpgen.py` from those pages |
+| `NOTICE` | The attribution and licences of the Microsoft documentation the help adapts |
 | `Install-SambaAD.ps1` | Installation of the standalone module on Linux or Windows, and its removal |
 | `tools/` | Building the module, the package and the gallery folder; publishing the archive |
 | `tests/` | Offline, installer, package, gallery and live tests |
@@ -732,3 +760,10 @@ are the published cmdlet surface of the Windows `ActiveDirectory` module, the
 published Active Directory Web Services specifications (MS-ADDM, MS-WSDS,
 MS-WSTIM, MS-ADCAP) and the LDAP specifications, and none of them is a code
 ancestor of anything here.
+
+The help is the exception: it is adapted from Microsoft's documentation of the
+`ActiveDirectory` module, whose text Microsoft licenses under Creative Commons
+Attribution 4.0 International and whose code examples under the MIT License.
+That material keeps those licences, which `LICENSE` does not restrict.
+[`NOTICE`](NOTICE), shipped with the module, gives the attribution, both
+licences and what HardenSamba changed, and `debian/copyright` carries them.

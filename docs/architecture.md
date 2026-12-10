@@ -336,6 +336,7 @@ values, plus whether the cmdlet supports `-WhatIf` and `-Confirm`.
 | `csharp/SambaAD/Generated/Types.cs` | The 40 object types, in the hierarchy of `about_ActiveDirectory_ObjectModel` |
 | `csharp/SambaAD/Generated/CmdletNames.txt` | The cmdlet names |
 | `csharp/module/SambaAD.psd1` | The manifest, from `SambaAD.psd1.in`, with the 151 names in `CmdletsToExport` |
+| `csharp/module/en-US/SambaAD.dll-Help.xml` | The help `Get-Help` shows, written by `helpgen.py`, which the generator runs last ([Help](#help)) |
 
 The generator's own tables decide the rest. `IMPLEMENTED` names the cmdlets
 that derive from a hand-written base and the parameters that base declares;
@@ -356,6 +357,45 @@ the result with the copy, so a hand edit or an inventory change without
 regeneration fails CI. The same job builds the module and runs
 `tests/test_cmdlet_surface.ps1`, which compares the exported cmdlets with the
 inventory; [cmdlets.md](cmdlets.md#the-parity-rule) says what it checks.
+
+## Help
+
+`Get-Help` reads the help of a compiled module from a MAML file in a folder
+named after a culture, beside the assembly: `en-US/SambaAD.dll-Help.xml`.
+PowerShell falls back to `en-US` in any other culture, so one file serves
+every system.
+
+Its text is adapted from Microsoft's documentation of the `ActiveDirectory`
+module, under the terms and with the attribution [`NOTICE`](../NOTICE) gives:
+one page per cmdlet in `csharp/help/en-US/<cmdlet>.md`, in the layout of
+Microsoft's pages (synopsis, description, examples, parameters, inputs,
+outputs, notes, related links), with the path of the page it comes from in its
+header. `csharp/help/en-US/common-parameters.md` describes `-AuthType`,
+`-Credential`, `-Partition` and `-Server` as SambaAD has them, for every page
+that leaves them out.
+
+`csharp/codegen/helpgen.py`, with the modules of `csharp/codegen/helpdoc/`,
+writes the MAML file from the pages and from the inventory: the syntax and each parameter's type, mandatory flag, position,
+pipeline binding, aliases and accepted values come from `cmdlets.json`, with
+`-Server` as the generator adds it, never from the pages, so the help
+describes the cmdlets the module exports. It stops on a page that describes a
+parameter the cmdlet lacks, a parameter no text describes, a missing synopsis
+or description, and a cmdlet without an example. A cmdlet that is not
+implemented or that a Samba controller cannot back says so first in its
+description, and its example shows the error it raises. Every cmdlet's notes
+name the source page and the licences, and its related links lead to
+Microsoft's page and to [cmdlets.md](cmdlets.md).
+
+The examples are Microsoft's, adapted: each names a controller with
+`-Server`, uses only parameters the cmdlet has, and does nothing SambaAD or
+Samba does not do; where SambaAD behaves differently, a note that begins with
+`SambaAD:` says how. The pages are the source: edit them, never the MAML
+file, and run `generate.py`. `tests/test_help.ps1` checks the result through
+`Get-Help` itself: every cmdlet has a synopsis, a description, a text for each
+of its parameters and none other, a syntax that matches its parameter sets,
+the attribution and at least one example; every example parses, and each call
+of a SambaAD cmdlet in it names a controller and only parameters of one of the
+cmdlet's parameter sets, and calls no command that does not exist.
 
 ## Server facts that constrain the module
 
@@ -395,6 +435,10 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | `csharp/SambaAD/Generated/` | Generator output, committed |
 | `csharp/codegen/cmdlets.json` | The inventory of the Windows module's cmdlets |
 | `csharp/codegen/generate.py` | The generator |
+| `csharp/codegen/helpgen.py`, `csharp/codegen/helpdoc/` | The help generator, which `generate.py` runs, and its parts |
+| `csharp/help/en-US/` | The help pages, adapted from Microsoft's documentation |
+| `csharp/module/en-US/SambaAD.dll-Help.xml` | The help, generated from them |
+| `NOTICE` | The attribution and licences of the material the help adapts |
 | `csharp/module/SambaAD.psd1.in` | The manifest template; `SambaAD.psd1` is generated from it |
 | `tools/build_module.sh` | Builds the module into `build/module/SambaAD` |
 | `tools/build_deb.sh` | Builds the Debian package into `dist/` |
@@ -403,6 +447,7 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | `debian/` | Debian packaging |
 | `tests/test_cmdlet_surface.ps1` | The cmdlet surface against the inventory, offline |
 | `tests/test_filter.ps1` | The `-Filter` translation, offline |
+| `tests/test_help.ps1` | The help of every cmdlet and its examples, offline |
 | `tests/test_install.ps1` | The installer, unprivileged |
 | `tests/test_live.ps1` | The module against a real controller, read-only |
 | `tests/test_package.sh`, `tests/package/` | The package, on a disposable system |

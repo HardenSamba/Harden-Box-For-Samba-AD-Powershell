@@ -1,0 +1,98 @@
+SambaAD: third-party material
+=============================
+
+The help of the SambaAD module, which Get-Help shows, is adapted from
+Microsoft's documentation of the ActiveDirectory PowerShell module. It is the
+file en-US/SambaAD.dll-Help.xml of the module, written from the pages under
+csharp/help/en-US/ of the source repository.
+
+What it is adapted from
+-----------------------
+
+Work:     the documentation of the ActiveDirectory module for Windows
+          Server 2025, the pages docset/winserver2025-ps/ActiveDirectory/*.md
+Creator:  Microsoft and any contributors
+Source:   https://github.com/MicrosoftDocs/windows-powershell-docs,
+          commit b65dade8add7bdb163c6606fea059da74fb577d0
+Online:   https://learn.microsoft.com/powershell/module/activedirectory/
+
+Microsoft made that repository private in November 2026. The pages were taken
+at that commit from a public copy of its full history,
+https://github.com/0x7FFFFFFFFFFFFFFF/windows-powershell-docs, and checked
+against the pages published on Microsoft Learn: the synopses and the code of
+every example were the same. The help of each cmdlet names the page it comes
+from and links to its online version.
+
+Licences
+--------
+
+The legal notice of that repository (ThirdPartyNotices.md) reads:
+
+  Microsoft and any contributors grant you a license to the Microsoft
+  documentation and other content in this repository under the Creative
+  Commons Attribution 4.0 International Public License, see the LICENSE file,
+  and grant you a license to any code in the repository under the MIT
+  License, see the LICENSE-CODE file.
+
+  Microsoft, Windows, Microsoft Azure and/or other Microsoft products and
+  services referenced in the documentation may be either trademarks or
+  registered trademarks of Microsoft in the United States and/or other
+  countries. The licenses for this project do not grant you rights to use any
+  Microsoft names, logos, or trademarks.
+
+So:
+
+- The text of the help (synopses, descriptions, parameter descriptions,
+  inputs, outputs, notes and the text of the examples) is licensed under the
+  Creative Commons Attribution 4.0 International Public License:
+  https://creativecommons.org/licenses/by/4.0/legalcode
+- The code of the examples is licensed under the MIT License, whose text
+  follows.
+
+  The MIT License (MIT)
+  Copyright (c) Microsoft Corporation
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the "Software"),
+  to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense,
+  and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  DEALINGS IN THE SOFTWARE.
+
+Microsoft's material is provided as is, without warranty of any kind, as both
+licences say. The HardenSamba licence in the LICENSE file does not restrict
+what these licences allow anyone to do with Microsoft's material: they apply
+to it in place of LICENSE.
+
+What HardenSamba changed
+------------------------
+
+HardenSamba adapted the material for SambaAD:
+
+- Every example names a domain controller with -Server, which every SambaAD
+  cmdlet needs, and only parameters and parameter sets the cmdlet has.
+- Examples that rely on what SambaAD or a Samba domain controller does not do
+  were rewritten or removed: AD LDS instances, the Active Directory Recycle
+  Bin, credentials other than the caller's Kerberos ticket, Windows paths and
+  Windows-only commands. Errors in the examples were corrected.
+- Text was added where SambaAD behaves differently from the Windows module,
+  in notes that begin with "SambaAD:", and for the cmdlets that SambaAD does
+  not implement or that a Samba domain controller cannot back.
+- The descriptions of -AuthType, -Credential, -Partition and -Server were
+  rewritten for SambaAD.
+- The syntax and the attributes of each parameter are not taken from the
+  pages: they come from the module itself.
+
+The pages under csharp/help/en-US/ keep the path of the page each comes from,
+and the history of the source repository records each change.

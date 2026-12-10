@@ -49,6 +49,8 @@ Import-Module SambaAD
 if (-not `$module.ModuleBase.StartsWith(`$HOME)) { throw "Imported from `$(`$module.ModuleBase)" }
 if (-not (Test-Path (Join-Path `$module.ModuleBase 'SambaAD.dll'))) { throw 'No compiled cmdlets inside the module' }
 if ((Get-Command Get-ADUser).Source -ne 'SambaAD') { throw 'Get-ADUser is not from SambaAD' }
+if (-not @((Get-Help Set-ADGroup -Examples).examples.example).Count) { throw 'Get-Help Set-ADGroup -Examples shows no example' }
+if (-not (Test-Path (Join-Path `$module.ModuleBase 'NOTICE'))) { throw 'No NOTICE inside the module' }
 try {
     Get-ADUser someone -ErrorAction Stop
     throw 'A read with no server did not fail'

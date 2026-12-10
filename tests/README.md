@@ -25,13 +25,21 @@ with the bytes and the text Samba 4.22's own conversion gave for it
 `S-1-5-21-1000-2000-3000`), including the device-relative expressions it
 refuses for the `AllowedToAuthenticateFrom` conditions; then it checks the
 suggested-values document of claim types and the four forms of
-transformation rules. None of them contacts a server, writes anything or needs
-privileges. The package build runs all three.
+transformation rules. `test_help.ps1` reads the help of every cmdlet through
+`Get-Help`: a synopsis, a description, a text for each of its parameters and
+none other, a syntax that matches its parameter sets, Microsoft's attribution
+and at least one example. It parses every example and checks each call of a
+SambaAD cmdlet in it: it names a controller with `-Server`, as a host name,
+with port 389 or 3268 if any, and uses only parameters of one of the cmdlet's
+parameter sets, splatted ones included; and the example calls no command that
+does not exist. None of them contacts a server, writes anything or needs
+privileges. The package build runs all four.
 
 ```bash
 pwsh -NoProfile -File tests/test_cmdlet_surface.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_filter.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_sddl.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
+pwsh -NoProfile -File tests/test_help.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 ```
 
 ## Installation
@@ -55,8 +63,8 @@ pwsh -NoProfile -File tests/test_install.ps1
 `test_gallery.ps1` stages the module with `tools/build_gallery_module.sh`,
 publishes it to a throwaway local repository and installs it from there with
 `Install-PSResource` and with `Install-Module`, each in a throwaway home, then
-checks in a fresh `pwsh` that the module imports from that home and asks for a
-server. Given `-Server` and `-SamAccountName`, with a Kerberos ticket, it also
+checks in a fresh `pwsh` that the module imports from that home, shows its help
+and holds its `NOTICE`, and asks for a server. Given `-Server` and `-SamAccountName`, with a Kerberos ticket, it also
 reads that user. It registers the throwaway repository for the calling user
 while it runs and unregisters it at the end.
 

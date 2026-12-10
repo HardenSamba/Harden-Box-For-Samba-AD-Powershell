@@ -17,7 +17,9 @@ BUILT=$ROOT/build/module/SambaAD
 [ -f "$BUILT/SambaAD.dll" ] || sh "$ROOT/tools/build_module.sh" "$BUILT"
 rm -rf "$DEST"
 mkdir -p "$DEST"
-cp "$BUILT/SambaAD.psd1" "$BUILT/SambaAD.dll" "$BUILT/LICENSE" "$DEST/"
+cp "$BUILT/SambaAD.psd1" "$BUILT/SambaAD.dll" "$BUILT/LICENSE" "$BUILT/NOTICE" "$DEST/"
+mkdir -p "$DEST/en-US"
+cp "$BUILT/en-US/SambaAD.dll-Help.xml" "$DEST/en-US/"
 find "$DEST" -type d -exec chmod 0755 {} +
 find "$DEST" -type f -exec chmod 0644 {} +
 echo "$DEST"
