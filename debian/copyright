@@ -18,7 +18,8 @@ Comment: The help of the module, adapted by HardenSamba from Microsoft's
  b65dade8add7bdb163c6606fea059da74fb577d0, docset/winserver2025-ps/ActiveDirectory.
  Its text is under CC-BY-4.0 and the code of its examples under Expat (MIT),
  as the legal notice of that repository grants them. The NOTICE file, which
- the package installs next to the help, gives the attribution and the changes.
+ the package installs in the module's folder, gives the attribution and the
+ changes.
  The licence of HardenSamba below does not restrict what these licences allow
  for Microsoft's material. Microsoft's trademarks are not licensed.
 
