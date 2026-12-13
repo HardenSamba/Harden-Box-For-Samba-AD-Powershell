@@ -1,3 +1,22 @@
+samba-powershell (0.6.0-1) unstable; urgency=medium
+
+  * Implement the AD Recycle Bin and the deleted objects (wave W6, #30):
+    Enable-ADOptionalFeature and Disable-ADOptionalFeature send the
+    ChangeOptionalFeature custom action of [MS-ADCAP]; enabling a feature
+    that cannot be disabled warns and asks for confirmation.
+    Restore-ADObject restores a deleted object under -NewName and
+    -TargetPath, else its last known name and parent.
+    Get-ADObject -IncludeDeletedObjects and Remove-ADObject
+    -IncludeDeletedObjects send the Show Deleted and Show Deactivated Links
+    controls; removing a deleted object empties the Recycle Bin.
+  * These need samba-adws 1.0.8 on the domain controller, and enabling the
+    Recycle Bin needs the HardenSamba Samba build with
+    "harden:recycle bin = yes" on every DC of the forest.
+  * New offline test tests/test_requests.ps1, run by CI and the package
+    build: the requests of these cmdlets, built without a controller.
+
+ -- CaracalC <martin.ptit@gmail.com>  Mon, 14 Dec 2026 00:08:47 +0100
+
 samba-powershell (0.5.0-1) unstable; urgency=medium
 
   * Give every cmdlet its help: Get-Help showed the syntax alone, and now
