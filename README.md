@@ -453,7 +453,7 @@ Against the samba-adws release tried, 1.0.2:
 - controls such as show-deleted, permissive modify and the security descriptor
   flags are ignored; a delete honours only the tree-delete control (the
   samba-adws changes after 1.0.7 apply show-deleted, show-recycled and show
-  deactivated links to a Get and a Pull);
+  deactivated links to a Get and a Pull, and forward them on a Delete);
 - changing a password with the current one (`Set-ADAccountPassword
   -OldPassword`) fails on the server, which cannot give Samba the client's
   address; `-Reset` works;

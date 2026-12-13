@@ -125,9 +125,12 @@ By default, this cmdlet does not generate any output.
 ## NOTES
 
 * This cmdlet does not work with a read-only domain controller.
-* A recycled object, deleted while the Recycle Bin was enabled and then kept beyond the deleted
-  object lifetime, or deleted before the Recycle Bin was enabled, cannot be restored: it is not
-  found.
+* Once the Recycle Bin is enabled, a recycled object, deleted while the Recycle Bin was enabled and
+  then kept beyond the deleted object lifetime, or deleted before the Recycle Bin was enabled,
+  cannot be restored: the domain controller refuses it.
+* While the Recycle Bin is not enabled, a deleted object, a tombstone, is restored with the
+  attributes a tombstone keeps. A Samba domain controller marks such a tombstone **isRecycled**;
+  SambaAD does not refuse it for that, and leaves the decision to the domain controller.
 
 ## RELATED LINKS
 

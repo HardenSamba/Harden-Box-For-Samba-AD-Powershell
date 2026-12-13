@@ -263,9 +263,8 @@ What the writes do not do yet:
   the object with `-Properties` naming it first.
 - `Set-ADAccountPassword -OldPassword` fails on samba-adws 1.0.2, which cannot
   give Samba the client's address that a password change needs.
-- `Remove-ADObject -IncludeDeletedObjects` and `Move-ADObject -TargetServer`
-  naming another server raise `ADNotSupportedException`: the server forwards
-  neither the show-deleted control on a delete nor the cross-domain move
+- `Move-ADObject -TargetServer` naming another server raises
+  `ADNotSupportedException`: the server does not forward the cross-domain move
   control.
 
 ### Policies, service accounts and the domain
@@ -812,7 +811,8 @@ What these cmdlets do not do yet:
 
 ### The Recycle Bin and deleted objects
 
-Wave W6. The three cmdlets and `Get-ADObject -IncludeDeletedObjects` need
+Wave W6. The three cmdlets, `Get-ADObject -IncludeDeletedObjects` and
+`Remove-ADObject -IncludeDeletedObjects` need
 samba-adws with the changes made after 1.0.7, and the Recycle Bin itself a
 Samba that enables and restores as Windows does: the HardenSamba Samba build,
 with `harden:recycle bin = yes` in `smb.conf` on every domain controller of
@@ -820,7 +820,8 @@ the forest. None of them has been run against a controller yet.
 
 | Cmdlet | What is sent |
 |---|---|
-| `Get-ADObject -IncludeDeletedObjects` | The Show Deleted (`1.2.840.113556.1.4.417`) and Show Deactivated Links (`1.2.840.113556.1.4.2065`) controls, critical, on every `Pull` of a search and in the body of a `Get`, as MS-WSPELD places them; the objects carry the `Deleted` property |
+| `Get-ADObject -IncludeDeletedObjects` | The Show Deleted (`1.2.840.113556.1.4.417`) and Show Deactivated Links (`1.2.840.113556.1.4.2065`) controls on every `Pull` of a search and in the body of a `Get`, as MS-WSPELD places them, Show Deleted critical and Show Deactivated Links not, since a stock Samba refuses it critical; the objects carry the `Deleted` property |
+| `Remove-ADObject -IncludeDeletedObjects` | The same two controls on the reads that find the object and in the body of the `Delete`, followed by the tree-delete control (`1.2.840.113556.1.4.805`) with `-Recursive`: it empties the Recycle Bin, the directory recycling a deleted object once the Recycle Bin is enabled |
 | `Enable-ADOptionalFeature` | The `ChangeOptionalFeature` custom action of MS-ADCAP 3.4.4.1 on the `TopologyManagement` endpoint, with the `ca:Server` header: `DistinguishedName` the scope, `Enable` `true`, `FeatureId` the feature's `msDS-OptionalFeatureGUID` |
 | `Disable-ADOptionalFeature` | The same action with `Enable` `false` |
 | `Restore-ADObject` | A `Put` on the deleted object: `isDeleted` deleted, `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` replaced, the Show Deleted control in the `ModifyRequest` |
@@ -857,9 +858,12 @@ the forest. None of them has been run against a controller yet.
   `Get-ADObject -IncludeDeletedObjects`, its distinguished name, or its GUID,
   looked for in `-Partition`, the domain by default; a name is refused as for
   the other `ADObject` cmdlets. Every read carries the controls of
-  `-IncludeDeletedObjects`. The object must carry `isDeleted` and not
-  `isRecycled` (an `ADException` otherwise; a recycled object is hidden from
-  these controls anyway, so it is not found). The relative name keeps the
+  `-IncludeDeletedObjects`. The object must carry `isDeleted` (an
+  `ADException` otherwise). `isRecycled` is not checked: Samba sets it on
+  every tombstone made while the Recycle Bin is disabled, and those are
+  restored as a Windows controller reanimates a tombstone; once the Recycle
+  Bin is enabled the directory refuses a recycled object, and that refusal is
+  the error. The relative name keeps the
   deleted object's naming attribute, with the value of `-NewName`, else
   `msDS-LastKnownRDN`; the parent is `-TargetPath`, found as
   `Move-ADObject -TargetPath` is, else `lastKnownParent`, and an object
@@ -867,8 +871,10 @@ the forest. None of them has been run against a controller yet.
   not exist or is itself deleted. `-PassThru` reads the restored object back.
 - **Against older software.** samba-adws up to 1.0.7 applies none of the
   controls on a `Get` or a `Pull`, so `-IncludeDeletedObjects` returns no
-  deleted object; its `ChangeOptionalFeature` writes `msDS-EnabledFeature`,
-  which every controller refuses as `can only be modified as system`; and it
+  deleted object, and only tree delete on a `Delete`, so `Remove-ADObject
+  -IncludeDeletedObjects` does not find the deleted object; its
+  `ChangeOptionalFeature` writes `msDS-EnabledFeature`, which every controller
+  refuses as `can only be modified as system`; and it
   renames the deleted object of a restore, which the directory refuses. A
   stock Samba refuses `enableOptionalFeature` from any account but its own
   system account, `rootdse: Insufficient rights for enableoptionalfeature`.
@@ -926,9 +932,8 @@ category `NotImplemented`, whose message gives the reason:
 | `Show-ADAuthenticationPolicyExpression` | it opens a Windows dialog box |
 
 The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Parameters of
-implemented cmdlets raise the same exception: `-AuthType Basic`,
-`Remove-ADObject -IncludeDeletedObjects` and `Move-ADObject -TargetServer`
-naming another server; and so does
+implemented cmdlets raise the same exception: `-AuthType Basic` and
+`Move-ADObject -TargetServer` naming another server; and so does
 `Move-ADDirectoryServerOperationMasterRole` for a role to transfer without
 `-Force`, which samba-adws cannot transfer yet, and for a RID master seized by
 a controller without a RID set (see [Topology](#topology)).

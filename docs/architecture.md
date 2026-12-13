@@ -142,7 +142,9 @@ domain controllers.
 The classes are `partial` so that hand-written code can add to one cmdlet
 without editing generated code: `GetCmdlets.cs` gives `GetADObjectCommand` the
 controls of `-IncludeDeletedObjects`, which every read helper of
-`ADCmdlet.Reading.cs` sends when a cmdlet's `ReadControls` names them.
+`ADCmdlet.Reading.cs` sends when a cmdlet's `ReadControls` names them, and
+`RemoveObject` on the `Delete` too. Show Deactivated Links is sent
+non-critical, the others critical.
 
 ### Transport
 
@@ -185,7 +187,7 @@ The writes, in `DirectoryClient.Writing.cs`:
 | WS-Transfer `Create`, an IMDA `AddRequest` | `ResourceFactory` | The `New-AD*` cmdlets: the attributes with their values, `ad:relativeDistinguishedName` (the escaped RDN with its type) and `ad:container-hierarchy-parent` |
 | WS-Transfer `Put`, an IMDA `ModifyRequest` | `Resource` | Every change: `Change` elements with `Operation` `add`, `delete` or `replace`; no value clears the attribute |
 | WS-Transfer `Put` of `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` | `Resource` | `Rename-ADObject` and `Move-ADObject`, in a request of its own |
-| WS-Transfer `Delete` | `Resource` | The `Remove-AD*` cmdlets, with the tree-delete control in the body for `-Recursive` |
+| WS-Transfer `Delete` | `Resource` | The `Remove-AD*` cmdlets, with the tree-delete control in the body for `-Recursive`; `Remove-ADObject -IncludeDeletedObjects` puts the Show Deleted and Show Deactivated Links controls before it |
 | WS-Transfer `Put` on a deleted object: `isDeleted` deleted, `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` replaced, the Show Deleted control in the `ModifyRequest` | `Resource` | `Restore-ADObject`; samba-adws after 1.0.7 turns it into the one modify of an undelete, MS-ADTS 3.1.1.5.3.7.2 |
 | MS-ADCAP `SetPassword`, `ChangePassword` | `AccountManagement` | Passwords, with the `ca:Server` header |
 | MS-ADCAP `ChangeOptionalFeature` (3.4.4.1): `DistinguishedName`, `Enable`, `FeatureId` | `TopologyManagement` | `Enable-` and `Disable-ADOptionalFeature`, with the `ca:Server` header; the scope is the partitions container or a domain's naming context, the feature its `msDS-OptionalFeatureGUID` |
@@ -418,7 +420,7 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | A stock Samba controller does not advertise ADWS through the domain controller locator; the owner has a patch, not part of Samba | Every cmdlet takes `-Server`, and no cmdlet looks for a controller on its own |
 | The server finds an object only by its distinguished name | A GUID, SID or account-name identity costs a search of the partition before the object is read |
 | The search `Scope` must be spelled `Base`, `OneLevel` or `Subtree` | The scope is sent by name; another spelling made the server search the whole subtree |
-| Controls such as show-deleted, permissive modify and the security descriptor flags are ignored; a delete honours only tree delete. The samba-adws changes after 1.0.7 apply show-deleted, show-recycled and show deactivated links on a `Get` and on the first `Pull` of an enumeration | `Get-ADObject -IncludeDeletedObjects` and `Restore-ADObject` need those changes, and return no deleted object without them; `Remove-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`; the membership cmdlets compare with the group's members before writing; a descriptor is written back whole |
+| Controls such as show-deleted, permissive modify and the security descriptor flags are ignored; a delete honours only tree delete. The samba-adws changes after 1.0.7 apply show-deleted, show-recycled and show deactivated links on a `Get` and on the first `Pull` of an enumeration, and forward them on a `Delete` | `Get-ADObject -IncludeDeletedObjects`, `Restore-ADObject` and `Remove-ADObject -IncludeDeletedObjects` need those changes, and find no deleted object without them; the membership cmdlets compare with the group's members before writing; a descriptor is written back whole |
 | Up to 1.0.7, `ChangeOptionalFeature` writes `msDS-EnabledFeature` of the scope, a system-only attribute every controller refuses, and a `Put` that removes `isDeleted` renames the deleted object first, which the directory refuses; the changes after 1.0.7 write `enableOptionalFeature` on the rootDSE and make the undelete one modify. A stock Samba refuses `enableOptionalFeature` from any account but its system account, and once the Recycle Bin is enabled fails to restore; the HardenSamba Samba build with `harden:recycle bin = yes` does both as Windows does | `Enable-ADOptionalFeature` and `Restore-ADObject` send what the specifications describe and report the server's refusal |
 | A second change of the same attribute in one `Put` replaces the first | Such changes go in successive `Put` requests, checked first against the values held |
 | A move without the RDN rebuilds it unescaped | A rename or move always sends the RDN and the parent |

@@ -116,7 +116,7 @@ When this parameter is specified, the cmdlet uses the following LDAP controls:
 
 Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.
 
-SambaAD: this parameter stops the cmdlet with `ADNotSupportedException`: deleting a deleted object needs the Show Deleted control on the delete request, which samba-adws does not forward.
+SambaAD: the two controls travel on the reads that find the object and in the body of the **Delete**, Show Deactivated Links as a non-critical control, before the tree-delete control with *Recursive*. Once the Recycle Bin is enabled, the domain controller recycles the deleted object. A samba-adws release up to 1.0.7 forwards only the tree-delete control of a **Delete**, and does not find the deleted object.
 
 ### -Recursive
 

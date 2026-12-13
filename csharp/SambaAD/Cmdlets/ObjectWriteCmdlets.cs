@@ -136,7 +136,9 @@ public abstract partial class ADCmdlet
     }
 
     // Remove-ADObject, Remove-ADUser, Remove-ADGroup, Remove-ADComputer and
-    // Remove-ADOrganizationalUnit without -Recursive.
+    // Remove-ADOrganizationalUnit without -Recursive. The delete carries the
+    // controls the reads of the cmdlet carry, so with Remove-ADObject
+    // -IncludeDeletedObjects a deleted object is found and deleted.
     protected void RemoveObject(ADType type, ADEntity identity, string? partition, bool recursive)
     {
         string dn = DistinguishedNameOf(type, identity, partition);
@@ -146,7 +148,7 @@ public abstract partial class ADCmdlet
         }
         if (ShouldProcess(dn, "Remove"))
         {
-            Directory(c => { c.Delete(dn, recursive); return 0; });
+            Directory(c => { c.Delete(dn, recursive, ReadControls); return 0; });
         }
     }
 
@@ -407,19 +409,18 @@ public sealed partial class RemoveADOrganizationalUnitCommand
     });
 }
 
-// Remove-ADObject: with -Recursive, the object and everything under it.
+// Remove-ADObject: with -Recursive, the object and everything under it. With
+// -IncludeDeletedObjects, which empties the Recycle Bin, the reads and the
+// Delete carry the Show Deleted and Show Deactivated Links controls, so a
+// deleted object is found and deleted: once the Recycle Bin is enabled, the
+// directory recycles it. samba-adws forwards the controls of a Delete after
+// 1.0.7; one before applies only tree delete, and does not find the object.
 public sealed partial class RemoveADObjectCommand
 {
-    protected override void ProcessRecord()
-    {
-        if (IncludeDeletedObjects)
-        {
-            NotSupported("Remove-ADObject -IncludeDeletedObjects needs the Show Deleted control on the delete request, " +
-                         "which samba-adws does not forward.");
-            return;
-        }
+    protected override IReadOnlyCollection<string>? ReadControls => IncludeDeletedObjects ? DeletedObjectControls : null;
+
+    protected override void ProcessRecord() =>
         Guarded(Identity, () => RemoveObject(ADTypes.Object, Identity!, Partition, Recursive));
-    }
 }
 
 // Rename-ADObject: a new relative name under the same parent; the account

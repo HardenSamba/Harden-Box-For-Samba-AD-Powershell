@@ -162,7 +162,7 @@ When this parameter is specified, the cmdlet uses the following LDAP controls:
 
 Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.
 
-SambaAD: the two controls travel on every **Pull** of a search and on the **Get** of an object, and every object returned carries the **Deleted** property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.
+SambaAD: the two controls travel on every **Pull** of a search and on the **Get** of an object, Show Deactivated Links as a non-critical control, which a Samba domain controller without the HardenSamba `harden:recycle bin` option refuses when it is critical, and every object returned carries the **Deleted** property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.
 
 ### -LDAPFilter
 

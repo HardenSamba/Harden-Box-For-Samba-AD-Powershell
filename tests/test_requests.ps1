@@ -1,8 +1,9 @@
 # Checks offline the request bodies the module sends for the Recycle Bin: the
 # ChangeOptionalFeature request of Enable- and Disable-ADOptionalFeature, the
-# Put of Restore-ADObject, and the LDAP controls of -IncludeDeletedObjects on
-# a Pull; then that those cmdlets ask for a server before anything else, and
-# that only enabling a feature asks for confirmation by default.
+# Put of Restore-ADObject, the LDAP controls of -IncludeDeletedObjects on a
+# Pull and on the Delete of Remove-ADObject; then that those cmdlets ask for a
+# server before anything else, that Restore-ADObject leaves isRecycled to the
+# directory, and that only enabling a feature asks for confirmation by default.
 #
 #   pwsh -NoProfile -File tests/test_requests.ps1 [-ModulePath <SambaAD.psd1>]
 [CmdletBinding()]
@@ -76,10 +77,42 @@ $body = Read-Body ($client::PullRequest('urn:uuid:context-1', 256, $shown))
 $children = @($body.Root.ChildNodes | ForEach-Object { $_.LocalName })
 Check 'Pull elements' ($children -join ' ') 'EnumerationContext MaxElements controls'
 $controls = @($body.Root.SelectNodes('ad:controls/ad:control', $body.Ns) | ForEach-Object { "$($_.GetAttribute('type'))/$($_.GetAttribute('criticality'))" })
-Check 'Pull controls' ($controls -join ' ') '1.2.840.113556.1.4.417/true 1.2.840.113556.1.4.2065/true'
+# Show Deleted critical; Show Deactivated Links not, which a stock Samba
+# refuses critical.
+Check 'Pull controls' ($controls -join ' ') '1.2.840.113556.1.4.417/true 1.2.840.113556.1.4.2065/false'
 $body = Read-Body ($client::PullRequest('urn:uuid:context-1', 256, $null))
 Check 'Pull without controls' (@($body.Root.ChildNodes | ForEach-Object { $_.LocalName }) -join ' ') 'EnumerationContext MaxElements'
 Check 'No controls element' ($null -eq $client::Controls([string[]]@())) $true
+
+# The body of a Delete: nothing, the tree-delete control, or the controls of
+# -IncludeDeletedObjects followed by tree delete with -Recursive.
+function Delete-Controls([bool]$Tree, [string[]]$Controls) {
+    $element = $client::DeleteRequest($Tree, $Controls)
+    if ($null -eq $element) { return '<none>' }
+    $body = Read-Body $element
+    Check "Delete($Tree) root" "{$($body.Root.NamespaceURI)}$($body.Root.LocalName)" "{$($ns.ad)}controls"
+    @($body.Root.SelectNodes('ad:control', $body.Ns) | ForEach-Object { "$($_.GetAttribute('type'))/$($_.GetAttribute('criticality'))" }) -join ' '
+}
+Check 'Delete' (Delete-Controls $false $null) '<none>'
+Check 'Delete -Recursive' (Delete-Controls $true $null) '1.2.840.113556.1.4.805/true'
+Check 'Delete -IncludeDeletedObjects' (Delete-Controls $false $shown) '1.2.840.113556.1.4.417/true 1.2.840.113556.1.4.2065/false'
+Check 'Delete -IncludeDeletedObjects -Recursive' (Delete-Controls $true $shown) '1.2.840.113556.1.4.417/true 1.2.840.113556.1.4.2065/false 1.2.840.113556.1.4.805/true'
+
+# Remove-ADObject -IncludeDeletedObjects reads and deletes with the controls,
+# and is no longer refused as unsupported.
+$flags = [System.Reflection.BindingFlags]'Instance, NonPublic, Public'
+$remove = [SambaAD.Commands.RemoveADObjectCommand]::new()
+$readControls = [SambaAD.Commands.RemoveADObjectCommand].GetProperty('ReadControls', $flags)
+Check 'Remove-ADObject read controls' ($null -eq $readControls.GetValue($remove)) $true
+$remove.IncludeDeletedObjects = $true
+Check 'Remove-ADObject -IncludeDeletedObjects read controls' (@($readControls.GetValue($remove)) -join ' ') '1.2.840.113556.1.4.417 1.2.840.113556.1.4.2065'
+
+# Restore-ADObject does not refuse an object for isRecycled, which Samba sets
+# on every tombstone made while the Recycle Bin is disabled: the directory
+# refuses a recycled object once the Recycle Bin is enabled.
+$source = Get-Content -Raw (Join-Path (Split-Path -Parent $PSScriptRoot) 'csharp/SambaAD/Cmdlets/RecycleBinCmdlets.cs')
+$restore = $source.Substring($source.IndexOf('public sealed partial class RestoreADObjectCommand'))
+Check 'Restore-ADObject reads isRecycled' ($restore -match '"isRecycled"') $false
 
 # The cmdlets ask for a server before anything else, as every cmdlet does.
 $saved = $env:SAMBA_AD_SERVER
@@ -90,6 +123,7 @@ try {
         'Disable-ADOptionalFeature' = { Disable-ADOptionalFeature 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Confirm:$false }
         'Restore-ADObject' = { Restore-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' }
         'Get-ADObject -IncludeDeletedObjects' = { Get-ADObject -Filter * -IncludeDeletedObjects }
+        'Remove-ADObject -IncludeDeletedObjects' = { Remove-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' -IncludeDeletedObjects -Confirm:$false }
     }
     foreach ($call in $calls.GetEnumerator()) {
         $id = $null

@@ -219,10 +219,12 @@ public sealed partial class DisableADOptionalFeatureCommand
 // distinguished name, as Get-ADObject -IncludeDeletedObjects returns it, or
 // by its GUID in -Partition, the domain by default. The relative name is
 // -NewName, else msDS-LastKnownRDN; the parent -TargetPath, else
-// lastKnownParent, as the Windows cmdlet documents them. A recycled object is
-// not shown by these controls, so it is not found, and cannot be restored, as
-// on Windows. The directory refuses a parent that does not exist or is itself
-// deleted. samba-adws restores an object from its version after 1.0.7; one
+// lastKnownParent, as the Windows cmdlet documents them. Whether the object
+// can be restored is the directory's to say: Samba sets isRecycled on every
+// tombstone made while the Recycle Bin is disabled, and those are restored as
+// a Windows controller reanimates a tombstone; once the Recycle Bin is
+// enabled, the directory refuses a recycled object. It refuses as well a
+// parent that does not exist or is itself deleted. samba-adws restores an object from its version after 1.0.7; one
 // before renames the deleted object instead, which the directory refuses.
 public sealed partial class RestoreADObjectCommand
 {
@@ -238,12 +240,8 @@ public sealed partial class RestoreADObjectCommand
                 $"Cannot find an object with identity: '{identity.IdentityText}' under: '{Partition ?? DefaultNamingContext}'.");
         }
         var deleted = ResolveEntry(ADTypes.Object, identity, Partition,
-            new[] { "objectClass", "objectGUID", "isDeleted", "isRecycled", "msDS-LastKnownRDN", "lastKnownParent" });
+            new[] { "objectClass", "objectGUID", "isDeleted", "msDS-LastKnownRDN", "lastKnownParent" });
         string dn = deleted.DistinguishedName;
-        if (IsTrue(deleted.FirstString("isRecycled")))
-        {
-            throw new ADException($"The object '{dn}' is recycled: a recycled object cannot be restored.");
-        }
         if (!IsTrue(deleted.FirstString("isDeleted")))
         {
             throw new ADException($"The object '{dn}' is not deleted: only a deleted object can be restored.");

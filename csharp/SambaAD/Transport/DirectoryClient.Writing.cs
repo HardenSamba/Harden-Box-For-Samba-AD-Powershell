@@ -154,11 +154,23 @@ public sealed partial class DirectoryClient
     }
 
     // Deletes an object, and with tree everything under it, through the tree
-    // delete control in the body as MS-WSPELD 4.2 places it.
-    public void Delete(string distinguishedName, bool tree)
+    // delete control in the body as MS-WSPELD 4.2 places it, after the other
+    // controls given, such as show-deleted to delete a deleted object.
+    public void Delete(string distinguishedName, bool tree, IReadOnlyCollection<string>? controls = null)
     {
-        XElement? body = tree ? Controls(new[] { Adws.TreeDeleteControl }) : null;
-        session.Call(Adws.ResourceEndpoint, Adws.Delete, body, distinguishedName);
+        session.Call(Adws.ResourceEndpoint, Adws.Delete, DeleteRequest(tree, controls), distinguishedName);
+    }
+
+    // The body of a Delete: the controls given and the tree delete control
+    // with tree, or nothing.
+    public static XElement? DeleteRequest(bool tree, IReadOnlyCollection<string>? controls)
+    {
+        var all = new List<string>(controls ?? Array.Empty<string>());
+        if (tree)
+        {
+            all.Add(Adws.TreeDeleteControl);
+        }
+        return Controls(all);
     }
 
     // Restores a deleted object, in a Put of its own on the deleted object:

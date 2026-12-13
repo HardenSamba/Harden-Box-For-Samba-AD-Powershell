@@ -115,9 +115,12 @@ public sealed partial class DirectoryClient
         return pull;
     }
 
-    // The ad:controls element of MS-WSPELD that carries LDAP controls, each
-    // critical, so a server that cannot apply one refuses the request rather
-    // than answering without it; null when there are none.
+    // The ad:controls element of MS-WSPELD that carries LDAP controls; null
+    // when there are none. Each is critical, so a server that cannot apply one
+    // refuses the request rather than answering without it, except Show
+    // Deactivated Links: a stock Samba controller, without the HardenSamba
+    // "harden:recycle bin" option, refuses that control when it is critical,
+    // and only shows nothing more without it.
     public static XElement? Controls(IReadOnlyCollection<string>? controls)
     {
         if (controls == null || controls.Count == 0)
@@ -127,7 +130,8 @@ public sealed partial class DirectoryClient
         return new XElement(Adws.Ad + "controls",
             new XAttribute(XNamespace.Xmlns + "ad", Adws.Ad.NamespaceName),
             controls.Select(oid => new XElement(Adws.Ad + "control",
-                new XAttribute("type", oid), new XAttribute("criticality", "true"))));
+                new XAttribute("type", oid),
+                new XAttribute("criticality", oid == Adws.ShowDeactivatedLinkControl ? "false" : "true"))));
     }
 
     private void Release(string context)

@@ -10276,7 +10276,7 @@ SID               : S-1-5-21-41432690-3719764436-1984117282-1158</maml:para>
           <maml:para>- Show Deleted Objects (1.2.840.113556.1.4.417)</maml:para>
           <maml:para>- Show Deactivated Links (1.2.840.113556.1.4.2065)</maml:para>
           <maml:para>Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.</maml:para>
-          <maml:para>SambaAD: the two controls travel on every Pull of a search and on the Get of an object, and every object returned carries the Deleted property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.</maml:para>
+          <maml:para>SambaAD: the two controls travel on every Pull of a search and on the Get of an object, Show Deactivated Links as a non-critical control, which a Samba domain controller without the HardenSamba harden:recycle bin option refuses when it is critical, and every object returned carries the Deleted property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.</maml:para>
         </maml:description>
         <dev:type>
           <maml:name>SwitchParameter</maml:name>
@@ -31336,7 +31336,7 @@ Performing operation "Set" on Target "CN=AccessControl,OU=Groups,DC=Fabrikam,DC=
           <maml:para>- Show Deleted Objects (1.2.840.113556.1.4.417)</maml:para>
           <maml:para>- Show Deactivated Links (1.2.840.113556.1.4.2065)</maml:para>
           <maml:para>Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.</maml:para>
-          <maml:para>SambaAD: this parameter stops the cmdlet with ADNotSupportedException: deleting a deleted object needs the Show Deleted control on the delete request, which samba-adws does not forward.</maml:para>
+          <maml:para>SambaAD: the two controls travel on the reads that find the object and in the body of the Delete, Show Deactivated Links as a non-critical control, before the tree-delete control with Recursive. Once the Recycle Bin is enabled, the domain controller recycles the deleted object. A samba-adws release up to 1.0.7 forwards only the tree-delete control of a Delete, and does not find the deleted object.</maml:para>
         </maml:description>
         <dev:type>
           <maml:name>SwitchParameter</maml:name>
@@ -34800,7 +34800,8 @@ Do you want to remove all the specified member(s) from the specified group(s)?
     <maml:alertSet>
       <maml:alert>
         <maml:para>- This cmdlet does not work with a read-only domain controller.</maml:para>
-        <maml:para>- A recycled object, deleted while the Recycle Bin was enabled and then kept beyond the deleted object lifetime, or deleted before the Recycle Bin was enabled, cannot be restored: it is not found.</maml:para>
+        <maml:para>- Once the Recycle Bin is enabled, a recycled object, deleted while the Recycle Bin was enabled and then kept beyond the deleted object lifetime, or deleted before the Recycle Bin was enabled, cannot be restored: the domain controller refuses it.</maml:para>
+        <maml:para>- While the Recycle Bin is not enabled, a deleted object, a tombstone, is restored with the attributes a tombstone keeps. A Samba domain controller marks such a tombstone isRecycled; SambaAD does not refuse it for that, and leaves the decision to the domain controller.</maml:para>
         <maml:para>This help is adapted from Microsoft's documentation of the Restore-ADObject cmdlet of the ActiveDirectory module, https://learn.microsoft.com/powershell/module/activedirectory/restore-adobject, file docset/winserver2025-ps/ActiveDirectory/Restore-ADObject.md of the MicrosoftDocs/windows-powershell-docs repository at commit b65dade8add7. Copyright (c) Microsoft Corporation. The documentation is licensed under the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/, and its code examples under the MIT License; both are provided as is, without warranty. HardenSamba changed it for SambaAD: -Server added to every example, examples and text adapted to Samba AD and to this module. The NOTICE file of the module gives the full terms.</maml:para>
       </maml:alert>
     </maml:alertSet>
