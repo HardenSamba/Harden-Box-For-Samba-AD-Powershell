@@ -862,8 +862,9 @@ the forest. None of them has been run against a controller yet.
   `ADException` otherwise). `isRecycled` is not checked: Samba sets it on
   every tombstone made while the Recycle Bin is disabled, and those are
   restored as a Windows controller reanimates a tombstone; once the Recycle
-  Bin is enabled the directory refuses a recycled object, and that refusal is
-  the error. The relative name keeps the
+  Bin is enabled a recycled object is not returned under Show Deleted (only
+  Show Recycled shows it), so it is not found
+  (`ADIdentityNotFoundException`). The relative name keeps the
   deleted object's naming attribute, with the value of `-NewName`, else
   `msDS-LastKnownRDN`; the parent is `-TargetPath`, found as
   `Move-ADObject -TargetPath` is, else `lastKnownParent`, and an object

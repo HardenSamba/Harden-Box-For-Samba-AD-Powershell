@@ -223,7 +223,8 @@ public sealed partial class DisableADOptionalFeatureCommand
 // can be restored is the directory's to say: Samba sets isRecycled on every
 // tombstone made while the Recycle Bin is disabled, and those are restored as
 // a Windows controller reanimates a tombstone; once the Recycle Bin is
-// enabled, the directory refuses a recycled object. It refuses as well a
+// enabled, a recycled object is not returned under Show Deleted, so it is
+// not found, and the directory would refuse it anyway. It refuses as well a
 // parent that does not exist or is itself deleted. samba-adws restores an object from its version after 1.0.7; one
 // before renames the deleted object instead, which the directory refuses.
 public sealed partial class RestoreADObjectCommand
