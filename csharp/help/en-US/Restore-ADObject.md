@@ -28,21 +28,30 @@ Note: You can get the distinguished names of deleted objects by using the **Get-
 
 ## EXAMPLES
 
-### Example 1: What the cmdlet does in SambaAD today
+### Example 1: Restore an object by its GUID under a new name and in a new place
 
 ```powershell
-try {
-    Restore-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' -NewName 'Kim Abercrombie' -TargetPath 'OU=Finance,OU=UserAccounts,DC=FABRIKAM,DC=COM' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}
+Restore-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' -NewName 'Kim Abercrombie' -TargetPath 'OU=Finance,OU=UserAccounts,DC=FABRIKAM,DC=COM' -Server dc1.fabrikam.com
 ```
 
-```output
-Restore-ADObject is not implemented in SambaAD yet.
+This command restores the deleted object whose objectGUID is 613dc90a-2afd-49fb-8bd8-eac48c6ab59f,
+names it Kim Abercrombie and places it in the Finance organizational unit.
+
+### Example 2: Restore deleted objects found with Get-ADObject
+
+```powershell
+Get-ADObject -Filter 'samAccountName -eq "kimab"' -IncludeDeletedObjects -Server dc1.fabrikam.com | Restore-ADObject -Server dc1.fabrikam.com
 ```
 
-SambaAD does not implement **Restore-ADObject** yet. The call stops with the terminating error `System.NotImplementedException` before it contacts the domain controller, so a script can tell it apart from a failure on the server. Deleted objects are read through the show-deleted control, which samba-adws ignores today, so restoring them waits for the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.
+This command finds the deleted user whose SAM account name is kimab and restores it with its last
+known name in its last known parent container.
+
+SambaAD restores an object with a WS-Transfer **Put** on the deleted object that removes
+**isDeleted** and gives the relative name and the parent, under the Show Deleted control. It needs
+a samba-adws release after 1.0.7, which turns that **Put** into the one change a directory takes to
+restore an object; an earlier one renames the deleted object instead, which the directory refuses.
+Once the Recycle Bin is enabled, a stock Samba domain controller fails to restore; the HardenSamba
+Samba build restores as Windows does with `harden:recycle bin = yes` in `smb.conf`.
 
 ## PARAMETERS
 
@@ -69,6 +78,7 @@ This parameter can also get this object through the pipeline or you can set this
 ### -NewName
 
 Specifies the new name of the object.
+Without it, the object takes back the name in its msDS-LastKnownRDN attribute.
 This parameter sets the **Name** property of the Active Directory object.
 The LDAP display name (**ldapDisplayName**) of this property is name.
 
@@ -81,6 +91,8 @@ By default, this cmdlet does not generate any output.
 
 Specifies the new location for the object.
 This location must be the path to a container or organizational unit.
+Without it, the object is restored in the container its lastKnownParent attribute names, which
+must exist and must not be deleted itself.
 
 ### -WhatIf
 
@@ -113,6 +125,9 @@ By default, this cmdlet does not generate any output.
 ## NOTES
 
 * This cmdlet does not work with a read-only domain controller.
+* A recycled object, deleted while the Recycle Bin was enabled and then kept beyond the deleted
+  object lifetime, or deleted before the Recycle Bin was enabled, cannot be restored: it is not
+  found.
 
 ## RELATED LINKS
 

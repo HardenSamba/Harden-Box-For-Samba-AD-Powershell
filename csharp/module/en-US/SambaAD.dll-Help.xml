@@ -2857,7 +2857,6 @@ Clear-ADClaimTransformLink @params</dev:code>
       </maml:description>
     </command:details>
     <maml:description>
-      <maml:para>SambaAD: this cmdlet is not implemented yet. It stops with the terminating error System.NotImplementedException, "Disable-ADOptionalFeature is not implemented in SambaAD yet.", before it contacts any server.</maml:para>
       <maml:para>The Disable-ADOptionalFeature disables an Active Directory optional feature that is associated with a particular domain mode or forest mode.</maml:para>
       <maml:para>The Identity parameter specifies the Active Directory optional feature that you want to disable. You can identify an optional feature by its distinguished name, feature GUID, or object GUID. You can also set the parameter to an optional feature object variable, such as $&lt;localOptionalFeatureObject&gt; or you can pass an optional feature object through the pipeline to the Identity parameter. For example, you can use the Get-ADOptionalFeature cmdlet to retrieve an optional feature object and then pass the object through the pipeline to the Disable-ADOptionalFeature cmdlet.</maml:para>
       <maml:para>The Scope parameter specifies the scope at which the optional feature is disabled.</maml:para>
@@ -2971,6 +2970,7 @@ Clear-ADClaimTransformLink @params</dev:code>
           <maml:para>- Object GUID (objectGUID)</maml:para>
           <maml:para>The cmdlet searches the default naming context or partition to find the object. If two or more objects are found, the cmdlet returns a non-terminating error.</maml:para>
           <maml:para>This parameter can also get this object through the pipeline or you can set this parameter to an optional feature object instance.</maml:para>
+          <maml:para>SambaAD: a GUID is looked for both as the objectGUID of the feature's object and as its msDS-OptionalFeatureGUID. The name of the feature, such as Recycle Bin Feature, names it too.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">ADOptionalFeature</command:parameterValue>
         <dev:type>
@@ -3030,6 +3030,7 @@ Clear-ADClaimTransformLink @params</dev:code>
           <maml:para>- Distinguished name of the domain naming context</maml:para>
           <maml:para>The following example shows how to set this parameter to a domain naming context.</maml:para>
           <maml:para>-Target "DC=corp,DC=Fabrikam,DC=com"</maml:para>
+          <maml:para>SambaAD: for the forest, the name is that of the forest root domain, and its distinguished name is accepted too; the scope is the partitions container. For a domain, the domain must be held by the domain controller that Server names.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">ADEntity</command:parameterValue>
         <dev:type>
@@ -3066,15 +3067,11 @@ Clear-ADClaimTransformLink @params</dev:code>
     </maml:alertSet>
     <command:examples>
       <command:example>
-        <maml:title>------- Example 1: What the cmdlet does in SambaAD today -------</maml:title>
-        <dev:code>try {
-    Disable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}</dev:code>
+        <maml:title>------------ Example 1: Disable an optional feature ------------</maml:title>
+        <dev:code>Disable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com</dev:code>
         <dev:remarks>
-          <maml:para>Disable-ADOptionalFeature is not implemented in SambaAD yet.</maml:para>
-          <maml:para>SambaAD does not implement Disable-ADOptionalFeature yet. The call stops with the terminating error System.NotImplementedException before it contacts the domain controller, so a script can tell it apart from a failure on the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.</maml:para>
+          <maml:para>This command asks to disable the Recycle Bin in the forest fabrikam.com.</maml:para>
+          <maml:para>The Recycle Bin cannot be disabled once enabled, so the domain controller refuses, and the cmdlet stops with the error it answers. SambaAD sends the ChangeOptionalFeature request of the Active Directory Web Services with Enable set to false; samba-adws refuses to disable any feature.</maml:para>
           <maml:para></maml:para>
         </dev:remarks>
       </command:example>
@@ -3379,7 +3376,6 @@ Get-ADUser @params | Enable-ADAccount -Server dc1.fabrikam.com</dev:code>
       </maml:description>
     </command:details>
     <maml:description>
-      <maml:para>SambaAD: this cmdlet is not implemented yet. It stops with the terminating error System.NotImplementedException, "Enable-ADOptionalFeature is not implemented in SambaAD yet.", before it contacts any server.</maml:para>
       <maml:para>The Enable-ADOptionalFeature cmdlet enables an Active Directory optional feature that is associated with a particular domain mode or forest mode. Active Directory optional features that depend on a specified domain mode or forest mode must be explicitly enabled after the domain mode or forest mode is set.</maml:para>
       <maml:para>The Identity parameter specifies the Active Directory optional feature that you want to enable. You can identify an optional feature by its distinguished name, feature GUID, or object GUID. You can also set the parameter to an optional feature object variable, such as $&lt;localOptionalFeatureObject&gt; or you can pass an optional feature object through the pipeline to the Identity parameter. For example, you can use the Get-ADOptionalFeature cmdlet to retrieve an optional feature object and then pass the object through the pipeline to the Enable-ADOptionalFeature cmdlet.</maml:para>
       <maml:para>The Scope parameter specifies the scope at which the optional feature is enabled.</maml:para>
@@ -3446,6 +3442,7 @@ Get-ADUser @params | Enable-ADAccount -Server dc1.fabrikam.com</dev:code>
         <maml:name>Confirm</maml:name>
         <maml:description>
           <maml:para>Prompts you for confirmation before running the cmdlet.</maml:para>
+          <maml:para>This cmdlet asks for confirmation by default; -Confirm:$false enables the feature without asking.</maml:para>
         </maml:description>
         <dev:type>
           <maml:name>SwitchParameter</maml:name>
@@ -3493,6 +3490,7 @@ Get-ADUser @params | Enable-ADAccount -Server dc1.fabrikam.com</dev:code>
           <maml:para>- An object GUID (objectGUID)</maml:para>
           <maml:para>The cmdlet searches the default naming context or partition to find the object. If two or more objects are found, the cmdlet returns a non-terminating error.</maml:para>
           <maml:para>This parameter can also get this object through the pipeline or you can set this parameter to an optional feature object instance.</maml:para>
+          <maml:para>SambaAD: a GUID is looked for both as the objectGUID of the feature's object and as its msDS-OptionalFeatureGUID. The name of the feature, such as Recycle Bin Feature, names it too.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">ADOptionalFeature</command:parameterValue>
         <dev:type>
@@ -3551,6 +3549,7 @@ Get-ADUser @params | Enable-ADAccount -Server dc1.fabrikam.com</dev:code>
           <maml:para>- NetBIOS name of the forest or domain</maml:para>
           <maml:para>When Scope is set to Domain, you can use the following value:</maml:para>
           <maml:para>- Distinguished name of the domain naming context</maml:para>
+          <maml:para>SambaAD: for the forest, the name is that of the forest root domain, and its distinguished name is accepted too; the scope written is the partitions container. For a domain, the domain must be held by the domain controller that Server names.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">ADEntity</command:parameterValue>
         <dev:type>
@@ -3582,21 +3581,27 @@ Get-ADUser @params | Enable-ADAccount -Server dc1.fabrikam.com</dev:code>
     <maml:alertSet>
       <maml:alert>
         <maml:para>- This cmdlet doesn't work with a read-only domain controller.</maml:para>
+        <maml:para>- SambaAD checks before it sends anything that the feature applies to the scope given (msDS-OptionalFeatureFlags), that the forest, and for a domain the domain, is at the functional level the feature requires, and that it is not enabled there already.</maml:para>
         <maml:para>- Recycle Bin Feature: Once the Active Directory Recycle Bin is enabled, all objects deleted before the Active Directory Recycle Bin was enabled (tombstone objects) become recycled objects. They are no longer visible in the Deleted Objects container and they cannot be recovered using Active Directory Recycle Bin. The only way to restore these objects is through an authoritative restore from an AD DS backup taken before the Active Directory Recycle Bin was enabled.</maml:para>
         <maml:para>This help is adapted from Microsoft's documentation of the Enable-ADOptionalFeature cmdlet of the ActiveDirectory module, https://learn.microsoft.com/powershell/module/activedirectory/enable-adoptionalfeature, file docset/winserver2025-ps/ActiveDirectory/Enable-ADOptionalFeature.md of the MicrosoftDocs/windows-powershell-docs repository at commit b65dade8add7. Copyright (c) Microsoft Corporation. The documentation is licensed under the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/, and its code examples under the MIT License; both are provided as is, without warranty. HardenSamba changed it for SambaAD: -Server added to every example, examples and text adapted to Samba AD and to this module. The NOTICE file of the module gives the full terms.</maml:para>
       </maml:alert>
     </maml:alertSet>
     <command:examples>
       <command:example>
-        <maml:title>------- Example 1: What the cmdlet does in SambaAD today -------</maml:title>
-        <dev:code>try {
-    Enable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}</dev:code>
+        <maml:title>-------- Example 1: Enable the Recycle Bin in a forest ---------</maml:title>
+        <dev:code>Enable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com</dev:code>
         <dev:remarks>
-          <maml:para>Enable-ADOptionalFeature is not implemented in SambaAD yet.</maml:para>
-          <maml:para>SambaAD does not implement Enable-ADOptionalFeature yet. The call stops with the terminating error System.NotImplementedException before it contacts the domain controller, so a script can tell it apart from a failure on the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.</maml:para>
+          <maml:para>This command enables the Recycle Bin in the forest fabrikam.com. The feature cannot be disabled once enabled: the cmdlet warns, and asks for confirmation unless Confirm is $false.</maml:para>
+          <maml:para>SambaAD sends the ChangeOptionalFeature request of the Active Directory Web Services, which samba-adws turns into the rootDSE change enableOptionalFeature, with the distinguished name of the partitions container and the feature GUID 766ddcd8-acd0-445e-f3b9-a7f9b6744f2a. A stock Samba domain controller refuses it, rootdse: Insufficient rights for enableoptionalfeature, whoever asks; the HardenSamba Samba build enables it with harden:recycle bin = yes in smb.conf, set on every domain controller of the forest first. samba-adws up to 1.0.7 writes msDS-EnabledFeature instead, which every domain controller refuses.</maml:para>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>--- Example 2: Enable a feature read with Get-ADOptionalFeature, without a prompt ---</maml:title>
+        <dev:code>Get-ADOptionalFeature -Identity 'Recycle Bin Feature' -Server dc1.fabrikam.com |
+    Enable-ADOptionalFeature -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Confirm:$false -PassThru -Server dc1.fabrikam.com</dev:code>
+        <dev:remarks>
+          <maml:para>This command passes the Recycle Bin feature through the pipeline, enables it without asking for confirmation, and returns the feature, whose EnabledScopes then lists the partitions container.</maml:para>
           <maml:para></maml:para>
         </dev:remarks>
       </command:example>
@@ -10271,7 +10276,7 @@ SID               : S-1-5-21-41432690-3719764436-1984117282-1158</maml:para>
           <maml:para>- Show Deleted Objects (1.2.840.113556.1.4.417)</maml:para>
           <maml:para>- Show Deactivated Links (1.2.840.113556.1.4.2065)</maml:para>
           <maml:para>Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.</maml:para>
-          <maml:para>SambaAD: this parameter stops the cmdlet with ADNotSupportedException: deleted objects are read through the show-deleted control, which samba-adws ignores today.</maml:para>
+          <maml:para>SambaAD: the two controls travel on every Pull of a search and on the Get of an object, and every object returned carries the Deleted property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.</maml:para>
         </maml:description>
         <dev:type>
           <maml:name>SwitchParameter</maml:name>
@@ -10497,6 +10502,14 @@ CN=192.157.1.0/26,CN=Subnets,CN=Sites,CN=Configuration,DC=FABRIKAM,DC=COM</maml:
 ----------------- ----     ----------- ----------
 DC=Fabrikam,DC=com Fabrikam domainDNS   62b2e185-9322-4980-9c93-cf2f8a7c1e47</maml:para>
           <maml:para>This command gets the domainDNS object at the root of the domain partition.</maml:para>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>------- Example 4: Get the deleted objects of the domain -------</maml:title>
+        <dev:code>Get-ADObject -Filter 'isDeleted -eq $true -and Name -ne "Deleted Objects"' -IncludeDeletedObjects -Properties lastKnownParent -Server dc1.fabrikam.com</dev:code>
+        <dev:remarks>
+          <maml:para>This command gets the deleted objects of the domain, the Deleted Objects container left out, with the container each one was deleted from. A deleted object can be restored with Restore-ADObject, until it becomes a recycled object.</maml:para>
           <maml:para></maml:para>
         </dev:remarks>
       </command:example>
@@ -31323,7 +31336,7 @@ Performing operation "Set" on Target "CN=AccessControl,OU=Groups,DC=Fabrikam,DC=
           <maml:para>- Show Deleted Objects (1.2.840.113556.1.4.417)</maml:para>
           <maml:para>- Show Deactivated Links (1.2.840.113556.1.4.2065)</maml:para>
           <maml:para>Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.</maml:para>
-          <maml:para>SambaAD: this parameter stops the cmdlet with ADNotSupportedException: deleted objects are read through the show-deleted control, which samba-adws ignores today.</maml:para>
+          <maml:para>SambaAD: this parameter stops the cmdlet with ADNotSupportedException: deleting a deleted object needs the Show Deleted control on the delete request, which samba-adws does not forward.</maml:para>
         </maml:description>
         <dev:type>
           <maml:name>SwitchParameter</maml:name>
@@ -34568,7 +34581,6 @@ Do you want to remove all the specified member(s) from the specified group(s)?
       </maml:description>
     </command:details>
     <maml:description>
-      <maml:para>SambaAD: this cmdlet is not implemented yet. It stops with the terminating error System.NotImplementedException, "Restore-ADObject is not implemented in SambaAD yet.", before it contacts any server.</maml:para>
       <maml:para>The Restore-ADObject cmdlet restores a deleted Active Directory object.</maml:para>
       <maml:para>The NewName parameter specifies the new name for the restored object. If the NewName parameter is not specified, the value of the Active Directory attribute with an Lightweight Directory Access Protocol (LDAP) display name of msDS-lastKnownRDN is used. The TargetPath parameter specifies the new location for the restored object. If the TargetPath is not specified, the value of the Active Directory attribute with an LDAP display name of lastKnownParent is used.</maml:para>
       <maml:para>The Identity parameter specifies the Active Directory object to restore. You can identify an object by its distinguished name or GUID. You can also set the Identity parameter to an object variable such as $&lt;localObject&gt;, or you can pass an object through the pipeline to the Identity parameter. For example, you can use the Get-ADObject cmdlet to get a deleted object by specifying the IncludeDeletedObjects parameter. You can then pass the object through the pipeline to the Restore-ADObject cmdlet.</maml:para>
@@ -34694,7 +34706,7 @@ Do you want to remove all the specified member(s) from the specified group(s)?
       <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
         <maml:name>NewName</maml:name>
         <maml:description>
-          <maml:para>Specifies the new name of the object. This parameter sets the Name property of the Active Directory object. The LDAP display name (ldapDisplayName) of this property is name.</maml:para>
+          <maml:para>Specifies the new name of the object. Without it, the object takes back the name in its msDS-LastKnownRDN attribute. This parameter sets the Name property of the Active Directory object. The LDAP display name (ldapDisplayName) of this property is name.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
         <dev:type>
@@ -34747,7 +34759,7 @@ Do you want to remove all the specified member(s) from the specified group(s)?
       <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
         <maml:name>TargetPath</maml:name>
         <maml:description>
-          <maml:para>Specifies the new location for the object. This location must be the path to a container or organizational unit.</maml:para>
+          <maml:para>Specifies the new location for the object. This location must be the path to a container or organizational unit. Without it, the object is restored in the container its lastKnownParent attribute names, which must exist and must not be deleted itself.</maml:para>
         </maml:description>
         <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
         <dev:type>
@@ -34788,20 +34800,25 @@ Do you want to remove all the specified member(s) from the specified group(s)?
     <maml:alertSet>
       <maml:alert>
         <maml:para>- This cmdlet does not work with a read-only domain controller.</maml:para>
+        <maml:para>- A recycled object, deleted while the Recycle Bin was enabled and then kept beyond the deleted object lifetime, or deleted before the Recycle Bin was enabled, cannot be restored: it is not found.</maml:para>
         <maml:para>This help is adapted from Microsoft's documentation of the Restore-ADObject cmdlet of the ActiveDirectory module, https://learn.microsoft.com/powershell/module/activedirectory/restore-adobject, file docset/winserver2025-ps/ActiveDirectory/Restore-ADObject.md of the MicrosoftDocs/windows-powershell-docs repository at commit b65dade8add7. Copyright (c) Microsoft Corporation. The documentation is licensed under the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/, and its code examples under the MIT License; both are provided as is, without warranty. HardenSamba changed it for SambaAD: -Server added to every example, examples and text adapted to Samba AD and to this module. The NOTICE file of the module gives the full terms.</maml:para>
       </maml:alert>
     </maml:alertSet>
     <command:examples>
       <command:example>
-        <maml:title>------- Example 1: What the cmdlet does in SambaAD today -------</maml:title>
-        <dev:code>try {
-    Restore-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' -NewName 'Kim Abercrombie' -TargetPath 'OU=Finance,OU=UserAccounts,DC=FABRIKAM,DC=COM' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}</dev:code>
+        <maml:title>--- Example 1: Restore an object by its GUID under a new name and in a new place ---</maml:title>
+        <dev:code>Restore-ADObject -Identity '613dc90a-2afd-49fb-8bd8-eac48c6ab59f' -NewName 'Kim Abercrombie' -TargetPath 'OU=Finance,OU=UserAccounts,DC=FABRIKAM,DC=COM' -Server dc1.fabrikam.com</dev:code>
         <dev:remarks>
-          <maml:para>Restore-ADObject is not implemented in SambaAD yet.</maml:para>
-          <maml:para>SambaAD does not implement Restore-ADObject yet. The call stops with the terminating error System.NotImplementedException before it contacts the domain controller, so a script can tell it apart from a failure on the server. Deleted objects are read through the show-deleted control, which samba-adws ignores today, so restoring them waits for the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.</maml:para>
+          <maml:para>This command restores the deleted object whose objectGUID is 613dc90a-2afd-49fb-8bd8-eac48c6ab59f, names it Kim Abercrombie and places it in the Finance organizational unit.</maml:para>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>--- Example 2: Restore deleted objects found with Get-ADObject ---</maml:title>
+        <dev:code>Get-ADObject -Filter 'samAccountName -eq "kimab"' -IncludeDeletedObjects -Server dc1.fabrikam.com | Restore-ADObject -Server dc1.fabrikam.com</dev:code>
+        <dev:remarks>
+          <maml:para>This command finds the deleted user whose SAM account name is kimab and restores it with its last known name in its last known parent container.</maml:para>
+          <maml:para>SambaAD restores an object with a WS-Transfer Put on the deleted object that removes isDeleted and gives the relative name and the parent, under the Show Deleted control. It needs a samba-adws release after 1.0.7, which turns that Put into the one change a directory takes to restore an object; an earlier one renames the deleted object instead, which the directory refuses. Once the Recycle Bin is enabled, a stock Samba domain controller fails to restore; the HardenSamba Samba build restores as Windows does with harden:recycle bin = yes in smb.conf.</maml:para>
           <maml:para></maml:para>
         </dev:remarks>
       </command:example>

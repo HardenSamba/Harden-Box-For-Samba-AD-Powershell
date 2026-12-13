@@ -46,18 +46,23 @@ public sealed partial class DirectoryClient
         throw new InvalidOperationException($"The RootDSE of '{session.Host}' publishes no {name}.");
     }
 
-    // Reads one object by distinguished name with every attribute it holds.
-    public DirectoryEntry GetWhole(string distinguishedName)
+    // Reads one object by distinguished name with every attribute it holds,
+    // with the LDAP controls given, such as show-deleted, as the body of the
+    // Get (MS-WSPELD).
+    public DirectoryEntry GetWhole(string distinguishedName, IReadOnlyCollection<string>? controls = null)
     {
-        var body = session.Call(Adws.ResourceEndpoint, Adws.Get, null, distinguishedName);
+        var body = session.Call(Adws.ResourceEndpoint, Adws.Get, Controls(controls), distinguishedName);
         return DirectoryEntry.FromElement(ObjectElement(body), distinguishedName);
     }
 
     // Searches with an LDAP filter and pages through the answer, yielding each
     // object as it arrives; sizeLimit 0 means no limit. Attributes are LDAP
-    // display names; the distinguished name is always asked for.
+    // display names; the distinguished name is always asked for. LDAP controls
+    // travel on every Pull, where MS-WSPELD places the controls of an
+    // enumeration, not on the Enumerate.
     public IEnumerable<DirectoryEntry> Search(string searchBase, SearchScope scope, string ldapFilter,
-                                              IReadOnlyCollection<string> attributes, int pageSize, int sizeLimit)
+                                              IReadOnlyCollection<string> attributes, int pageSize, int sizeLimit,
+                                              IReadOnlyCollection<string>? controls = null)
     {
         var enumerate = new XElement(Adws.Wsen + "Enumerate",
             new XAttribute(XNamespace.Xmlns + "wsen", Adws.Wsen.NamespaceName),
@@ -77,10 +82,7 @@ public sealed partial class DirectoryClient
         while (context != null)
         {
             int ask = sizeLimit > 0 ? Math.Min(page, sizeLimit - returned) : page;
-            var pull = new XElement(Adws.Wsen + "Pull",
-                new XAttribute(XNamespace.Xmlns + "wsen", Adws.Wsen.NamespaceName),
-                new XElement(Adws.Wsen + "EnumerationContext", context),
-                new XElement(Adws.Wsen + "MaxElements", ask));
+            var pull = PullRequest(context, ask, controls);
             var answer = session.Call(Adws.EnumerationEndpoint, Adws.Pull, pull);
             var items = answer.Element(Adws.Wsen + "Items");
             foreach (var item in items?.Elements() ?? Enumerable.Empty<XElement>())
@@ -99,6 +101,33 @@ public sealed partial class DirectoryClient
             }
             context = answer.Element(Adws.Wsen + "EnumerationContext")?.Value ?? context;
         }
+    }
+
+    // The body of a Pull: the context, the number of objects asked for, and
+    // the LDAP controls of the search after them.
+    public static XElement PullRequest(string context, int maxElements, IReadOnlyCollection<string>? controls)
+    {
+        var pull = new XElement(Adws.Wsen + "Pull",
+            new XAttribute(XNamespace.Xmlns + "wsen", Adws.Wsen.NamespaceName),
+            new XElement(Adws.Wsen + "EnumerationContext", context),
+            new XElement(Adws.Wsen + "MaxElements", maxElements));
+        pull.Add(Controls(controls));
+        return pull;
+    }
+
+    // The ad:controls element of MS-WSPELD that carries LDAP controls, each
+    // critical, so a server that cannot apply one refuses the request rather
+    // than answering without it; null when there are none.
+    public static XElement? Controls(IReadOnlyCollection<string>? controls)
+    {
+        if (controls == null || controls.Count == 0)
+        {
+            return null;
+        }
+        return new XElement(Adws.Ad + "controls",
+            new XAttribute(XNamespace.Xmlns + "ad", Adws.Ad.NamespaceName),
+            controls.Select(oid => new XElement(Adws.Ad + "control",
+                new XAttribute("type", oid), new XAttribute("criticality", "true"))));
     }
 
     private void Release(string context)

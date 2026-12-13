@@ -32,27 +32,40 @@ distinguished name of the domain naming context.
 
 ## EXAMPLES
 
-### Example 1: What the cmdlet does in SambaAD today
+### Example 1: Enable the Recycle Bin in a forest
 
 ```powershell
-try {
-    Enable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}
+Enable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
 ```
 
-```output
-Enable-ADOptionalFeature is not implemented in SambaAD yet.
+This command enables the Recycle Bin in the forest fabrikam.com. The feature cannot be disabled
+once enabled: the cmdlet warns, and asks for confirmation unless *Confirm* is `$false`.
+
+SambaAD sends the **ChangeOptionalFeature** request of the Active Directory Web Services, which
+samba-adws turns into the rootDSE change **enableOptionalFeature**, with the distinguished name of
+the partitions container and the feature GUID 766ddcd8-acd0-445e-f3b9-a7f9b6744f2a. A stock Samba
+domain controller refuses it, *rootdse: Insufficient rights for enableoptionalfeature*, whoever
+asks; the HardenSamba Samba build enables it with `harden:recycle bin = yes` in `smb.conf`, set on
+every domain controller of the forest first. samba-adws up to 1.0.7 writes
+**msDS-EnabledFeature** instead, which every domain controller refuses.
+
+### Example 2: Enable a feature read with Get-ADOptionalFeature, without a prompt
+
+```powershell
+Get-ADOptionalFeature -Identity 'Recycle Bin Feature' -Server dc1.fabrikam.com |
+    Enable-ADOptionalFeature -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Confirm:$false -PassThru -Server dc1.fabrikam.com
 ```
 
-SambaAD does not implement **Enable-ADOptionalFeature** yet. The call stops with the terminating error `System.NotImplementedException` before it contacts the domain controller, so a script can tell it apart from a failure on the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.
+This command passes the Recycle Bin feature through the pipeline, enables it without asking for
+confirmation, and returns the feature, whose **EnabledScopes** then lists the partitions container.
 
 ## PARAMETERS
 
 ### -Confirm
 
 Prompts you for confirmation before running the cmdlet.
+
+This cmdlet asks for confirmation by default; `-Confirm:$false` enables the feature without asking.
 
 ### -Identity
 
@@ -69,6 +82,9 @@ objects are found, the cmdlet returns a non-terminating error.
 
 This parameter can also get this object through the pipeline or you can set this parameter to an
 optional feature object instance.
+
+SambaAD: a GUID is looked for both as the **objectGUID** of the feature's object and as its
+**msDS-OptionalFeatureGUID**. The name of the feature, such as `Recycle Bin Feature`, names it too.
 
 ### -PassThru
 
@@ -95,6 +111,10 @@ When **Scope** is set to `Domain`, you can use the following value:
 
 - Distinguished name of the domain naming context
 
+SambaAD: for the forest, the name is that of the forest root domain, and its distinguished name is
+accepted too; the scope written is the partitions container. For a domain, the domain must be held
+by the domain controller that **Server** names.
+
 ### -WhatIf
 
 Shows what would happen if the cmdlet runs. The cmdlet isn't run.
@@ -112,6 +132,9 @@ An optional feature object is received by the **Identity** parameter.
 ## NOTES
 
 - This cmdlet doesn't work with a read-only domain controller.
+- SambaAD checks before it sends anything that the feature applies to the scope given
+  (**msDS-OptionalFeatureFlags**), that the forest, and for a domain the domain, is at the
+  functional level the feature requires, and that it is not enabled there already.
 - Recycle Bin Feature: Once the Active Directory Recycle Bin is enabled, all objects deleted before
   the Active Directory Recycle Bin was enabled (tombstone objects) become recycled objects. They are
   no longer visible in the Deleted Objects container and they cannot be recovered using Active

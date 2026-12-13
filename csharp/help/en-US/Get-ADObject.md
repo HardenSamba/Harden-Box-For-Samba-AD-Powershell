@@ -83,6 +83,16 @@ DC=Fabrikam,DC=com Fabrikam domainDNS   62b2e185-9322-4980-9c93-cf2f8a7c1e47
 
 This command gets the **domainDNS** object at the root of the domain partition.
 
+### Example 4: Get the deleted objects of the domain
+
+```powershell
+Get-ADObject -Filter 'isDeleted -eq $true -and Name -ne "Deleted Objects"' -IncludeDeletedObjects -Properties lastKnownParent -Server dc1.fabrikam.com
+```
+
+This command gets the deleted objects of the domain, the Deleted Objects container left out, with
+the container each one was deleted from. A deleted object can be restored with
+`Restore-ADObject`, until it becomes a recycled object.
+
 ## PARAMETERS
 
 ### -Filter
@@ -152,7 +162,7 @@ When this parameter is specified, the cmdlet uses the following LDAP controls:
 
 Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.
 
-SambaAD: this parameter stops the cmdlet with `ADNotSupportedException`: deleted objects are read through the show-deleted control, which samba-adws ignores today.
+SambaAD: the two controls travel on every **Pull** of a search and on the **Get** of an object, and every object returned carries the **Deleted** property. A samba-adws release up to 1.0.7 does not apply them, and returns no deleted object.
 
 ### -LDAPFilter
 

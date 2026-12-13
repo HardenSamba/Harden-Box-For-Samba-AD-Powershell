@@ -367,7 +367,6 @@ public sealed partial class DisableADOptionalFeatureCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Disable-ADOptionalFeature is not implemented in SambaAD yet.");
 }
 
 // Enable-ADAccount: https://learn.microsoft.com/en-us/powershell/module/activedirectory/enable-adaccount?view=windowsserver2025-ps
@@ -399,7 +398,7 @@ public sealed partial class EnableADAccountCommand : ADCmdlet
 }
 
 // Enable-ADOptionalFeature: https://learn.microsoft.com/en-us/powershell/module/activedirectory/enable-adoptionalfeature?view=windowsserver2025-ps
-[Cmdlet("Enable", "ADOptionalFeature", SupportsShouldProcess = true, ConfirmImpact = ConfirmImpact.Medium)]
+[Cmdlet("Enable", "ADOptionalFeature", SupportsShouldProcess = true, ConfirmImpact = ConfirmImpact.High)]
 public sealed partial class EnableADOptionalFeatureCommand : ADCmdlet
 {
     [Parameter()]
@@ -427,7 +426,6 @@ public sealed partial class EnableADOptionalFeatureCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Enable-ADOptionalFeature is not implemented in SambaAD yet.");
 }
 
 // Get-ADAccountAuthorizationGroup: https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adaccountauthorizationgroup?view=windowsserver2025-ps
@@ -4020,7 +4018,6 @@ public sealed partial class RestoreADObjectCommand : ADCmdlet
     protected override string? ServerParameter => Server;
     protected override PSCredential? CredentialParameter => Credential;
     protected override ADAuthType AuthTypeParameter => AuthType;
-    protected override void ProcessRecord() => NotYetImplemented("Restore-ADObject is not implemented in SambaAD yet.");
 }
 
 // Revoke-ADAuthenticationPolicySiloAccess: https://learn.microsoft.com/en-us/powershell/module/activedirectory/revoke-adauthenticationpolicysiloaccess?view=windowsserver2025-ps

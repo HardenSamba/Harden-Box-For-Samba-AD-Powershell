@@ -42,8 +42,8 @@ public enum ChangeOperation
 // clears the attribute.
 public sealed record AttributeChange(string Attribute, ChangeOperation Operation, IReadOnlyList<DirectoryValue> Values);
 
-// The writes of WS-Transfer and the account management actions: create,
-// modify, rename or move, delete, and password set and change.
+// The writes of WS-Transfer and the custom actions: create, modify, rename or
+// move, delete, restore, password set and change, and optional features.
 public sealed partial class DirectoryClient
 {
     // The identity management header MS-WSTIM 3.1.4.1 asks of a Create and a Put.
@@ -157,13 +157,51 @@ public sealed partial class DirectoryClient
     // delete control in the body as MS-WSPELD 4.2 places it.
     public void Delete(string distinguishedName, bool tree)
     {
-        XElement? body = tree
-            ? new XElement(Adws.Ad + "controls",
-                new XAttribute(XNamespace.Xmlns + "ad", Adws.Ad.NamespaceName),
-                new XElement(Adws.Ad + "control", new XAttribute("type", Adws.TreeDeleteControl), new XAttribute("criticality", "true")))
-            : null;
+        XElement? body = tree ? Controls(new[] { Adws.TreeDeleteControl }) : null;
         session.Call(Adws.ResourceEndpoint, Adws.Delete, body, distinguishedName);
     }
+
+    // Restores a deleted object, in a Put of its own on the deleted object:
+    // isDeleted removed, and the relative name, with its type and escaped,
+    // and the parent it is restored under, with the show-deleted control
+    // without which the directory does not find it. The server turns this
+    // into the one modify of an undelete, MS-ADTS 3.1.1.5.3.7.2. Returns the
+    // distinguished name of the restored object.
+    public string Restore(string deletedDn, string relativeName, string parent)
+    {
+        session.Call(Adws.ResourceEndpoint, Adws.Put, RestoreRequest(relativeName, parent), deletedDn, new[] { ImdaHeader() });
+        return relativeName + "," + parent;
+    }
+
+    // The ModifyRequest of a restore.
+    public static XElement RestoreRequest(string relativeName, string parent)
+    {
+        var request = RequestRoot("ModifyRequest");
+        request.Add(new XElement(Adws.Da + "Change", new XAttribute("Operation", "delete"), AttributeType("isDeleted")));
+        request.Add(new XElement(Adws.Da + "Change", new XAttribute("Operation", "replace"),
+            AttributeType("ad:relativeDistinguishedName"), AttributeValue(new[] { DirectoryValue.Of(relativeName) })));
+        request.Add(new XElement(Adws.Da + "Change", new XAttribute("Operation", "replace"),
+            AttributeType("ad:container-hierarchy-parent"), AttributeValue(new[] { DirectoryValue.Of(parent) })));
+        request.Add(Controls(new[] { Adws.ShowDeletedControl }));
+        return request;
+    }
+
+    // Enables an optional feature on a scope, or disables it, through the
+    // ChangeOptionalFeature custom action of MS-ADCAP 3.4.4.1. The scope is
+    // the partitions container for the forest, or a domain's naming context.
+    public void ChangeOptionalFeature(string scopeDn, bool enable, Guid featureId)
+    {
+        session.Call(Adws.TopologyManagementEndpoint, Adws.ChangeOptionalFeature,
+                     ChangeOptionalFeatureRequest(scopeDn, enable, featureId), null, new[] { ServerHeader() });
+    }
+
+    // The ChangeOptionalFeatureRequest of MS-ADCAP 3.4.4.1.1: its three
+    // elements in the order of the schema, the GUID without braces.
+    public static XElement ChangeOptionalFeatureRequest(string scopeDn, bool enable, Guid featureId) =>
+        new(Adws.Ca + "ChangeOptionalFeatureRequest",
+            new XElement(Adws.Ca + "DistinguishedName", scopeDn),
+            new XElement(Adws.Ca + "Enable", enable ? "true" : "false"),
+            new XElement(Adws.Ca + "FeatureId", featureId.ToString("D")));
 
     // Sets an account's password as an administrator does (MS-ADCAP 3.3.4.5).
     public void SetPassword(string accountDn, string partitionDn, string password)

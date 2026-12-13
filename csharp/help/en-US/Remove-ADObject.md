@@ -116,7 +116,7 @@ When this parameter is specified, the cmdlet uses the following LDAP controls:
 
 Note: If this parameter is not specified, the cmdlet does not return or operate on deleted objects.
 
-SambaAD: this parameter stops the cmdlet with `ADNotSupportedException`: deleted objects are read through the show-deleted control, which samba-adws ignores today.
+SambaAD: this parameter stops the cmdlet with `ADNotSupportedException`: deleting a deleted object needs the Show Deleted control on the delete request, which samba-adws does not forward.
 
 ### -Recursive
 

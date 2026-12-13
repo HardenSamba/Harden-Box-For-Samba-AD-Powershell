@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Management.Automation;
 using SambaAD.Data;
@@ -6,15 +7,22 @@ using SambaAD.Management;
 
 namespace SambaAD.Commands;
 
-// Get-ADObject reads deleted objects only through the show-deleted control,
-// which the Web Services of the controller do not honour yet.
+// Get-ADObject -IncludeDeletedObjects reads deleted objects and deactivated
+// links: every read carries the Show Deleted and Show Deactivated Links
+// controls, as the Windows cmdlet sends them, and every object carries the
+// Deleted property, as in the Windows cmdlet's output. A recycled object stays
+// hidden, as on Windows. A samba-adws that does not apply the controls of a
+// Get and a Pull answers without the deleted objects.
 public sealed partial class GetADObjectCommand
 {
+    protected override IReadOnlyCollection<string>? ReadControls => IncludeDeletedObjects ? DeletedObjectControls : null;
+
     protected override void BeginProcessing()
     {
-        if (IncludeDeletedObjects)
+        var asked = Properties ?? Array.Empty<string>();
+        if (IncludeDeletedObjects && !asked.Any(p => p.Trim() == "*" || p.Trim().Equals("Deleted", StringComparison.OrdinalIgnoreCase)))
         {
-            NotSupported("-IncludeDeletedObjects needs the show-deleted control, which the Web Services of this domain controller do not honour yet.");
+            Properties = asked.Append("Deleted").ToArray();
         }
         base.BeginProcessing();
     }

@@ -84,6 +84,8 @@ PARTIAL = {
     "Get-ADAuthenticationPolicySilo", "New-ADAuthenticationPolicySilo", "Set-ADAuthenticationPolicySilo",
     "Remove-ADAuthenticationPolicySilo", "Grant-ADAuthenticationPolicySiloAccess",
     "Revoke-ADAuthenticationPolicySiloAccess", "Set-ADAccountAuthenticationPolicySilo",
+    # Wave 6: the Recycle Bin.
+    "Enable-ADOptionalFeature", "Disable-ADOptionalFeature", "Restore-ADObject",
 }
 
 # The cmdlets a Samba domain controller cannot back at all.
@@ -102,6 +104,12 @@ OUT_OF_REACH = {
 }
 
 BASE_PARAMETERS = {"WhatIf", "Confirm"}
+
+# The cmdlets that ask for confirmation unless -Confirm:$false: those that
+# remove, those that raise a functional level or seize a role, and enabling
+# an optional feature, which for the Recycle Bin cannot be undone.
+HIGH_IMPACT_NOUNS = {"ADDomainMode", "ADForestMode", "ADDirectoryServerOperationMasterRole"}
+HIGH_IMPACT_CMDLETS = {"Enable-ADOptionalFeature"}
 
 # Enumeration values as the Windows module numbers them, where it matters.
 ENUM_VALUES = {
@@ -336,7 +344,8 @@ def cmdlet_class(cmdlet: dict) -> str:
         arguments.append(f'DefaultParameterSetName = "{cmdlet["defaultParameterSet"]}"')
     if cmdlet.get("supportsShouldProcess"):
         arguments.append("SupportsShouldProcess = true")
-        impact = "High" if verb == "Remove" or noun in ("ADDomainMode", "ADForestMode", "ADDirectoryServerOperationMasterRole") else "Medium"
+        high = verb == "Remove" or noun in HIGH_IMPACT_NOUNS or cmdlet["name"] in HIGH_IMPACT_CMDLETS
+        impact = "High" if high else "Medium"
         arguments.append(f"ConfirmImpact = ConfirmImpact.{impact}")
     lines = [f"// {cmdlet['name']}: {cmdlet.get('url', '')}"]
     lines.append(f"[Cmdlet({', '.join(arguments)})]")

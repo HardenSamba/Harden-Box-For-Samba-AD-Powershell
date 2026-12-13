@@ -25,6 +25,14 @@ public abstract partial class ADCmdlet
 
     protected string DefaultNamingContext => NamingContext("defaultNamingContext");
 
+    // The LDAP controls the reads of this cmdlet carry: none, or Show Deleted
+    // and Show Deactivated Links for a cmdlet that reads deleted objects.
+    protected virtual IReadOnlyCollection<string>? ReadControls => null;
+
+    // The controls -IncludeDeletedObjects sends, as the Windows cmdlets name them.
+    protected static readonly IReadOnlyCollection<string> DeletedObjectControls =
+        new[] { Adws.ShowDeletedControl, Adws.ShowDeactivatedLinkControl };
+
     // Runs a directory search lazily, translating what the transport throws
     // while the results are read, so the first object is written before the
     // last page arrives.
@@ -119,7 +127,7 @@ public abstract partial class ADCmdlet
     {
         var requested = properties?.Select(p => p.Trim()).ToList() ?? new List<string>();
         bool all = requested.Contains("*");
-        var source = all ? Directory(c => c.GetWhole(entry.DistinguishedName)) : entry;
+        var source = all ? Directory(c => c.GetWhole(entry.DistinguishedName, ReadControls)) : entry;
         if (type.CompanionRdn != null)
         {
             source = source.WithCompanion(ReadCompanion(type, source.DistinguishedName, requested, all));
@@ -186,7 +194,7 @@ public abstract partial class ADCmdlet
         string filter = type.ClassFilter == "(objectClass=*)" ? ldapFilter : $"(&{type.ClassFilter}{ldapFilter})";
         var attributes = AttributesFor(type, properties);
         foreach (var entry in DirectoryStream(c => c.Search(searchBase, (Transport.SearchScope)(int)scope, filter,
-                     attributes, pageSize, sizeLimit)))
+                     attributes, pageSize, sizeLimit, ReadControls)))
         {
             yield return Build(type, entry, properties);
         }
@@ -240,7 +248,7 @@ public abstract partial class ADCmdlet
         List<DirectoryEntry> found;
         try
         {
-            found = DirectoryStream(c => c.Search(searchBase, scope, filter, attributes, 2, 2)).ToList();
+            found = DirectoryStream(c => c.Search(searchBase, scope, filter, attributes, 2, 2, ReadControls)).ToList();
         }
         catch (ADIdentityNotFoundException)
         {
@@ -264,7 +272,7 @@ public abstract partial class ADCmdlet
         try
         {
             return DirectoryStream(c => c.Search(distinguishedName, Transport.SearchScope.Base, "(objectClass=*)",
-                attributes.ToList(), 1, 1)).FirstOrDefault();
+                attributes.ToList(), 1, 1, ReadControls)).FirstOrDefault();
         }
         catch (ADIdentityNotFoundException)
         {
@@ -277,7 +285,7 @@ public abstract partial class ADCmdlet
     {
         try
         {
-            return DirectoryStream(c => c.Search(searchBase, scope, filter, attributes.ToList(), 256, 0)).ToList();
+            return DirectoryStream(c => c.Search(searchBase, scope, filter, attributes.ToList(), 256, 0, ReadControls)).ToList();
         }
         catch (ADIdentityNotFoundException)
         {

@@ -30,21 +30,17 @@ the distinguished name of the domain naming context.
 
 ## EXAMPLES
 
-### Example 1: What the cmdlet does in SambaAD today
+### Example 1: Disable an optional feature
 
 ```powershell
-try {
-    Disable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
-} catch [System.NotImplementedException] {
-    $_.Exception.Message
-}
+Disable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'fabrikam.com' -Server dc1.fabrikam.com
 ```
 
-```output
-Disable-ADOptionalFeature is not implemented in SambaAD yet.
-```
+This command asks to disable the Recycle Bin in the forest fabrikam.com.
 
-SambaAD does not implement **Disable-ADOptionalFeature** yet. The call stops with the terminating error `System.NotImplementedException` before it contacts the domain controller, so a script can tell it apart from a failure on the server. Microsoft's documentation of the cmdlet, the first related link, shows what it does against a Windows domain controller.
+The Recycle Bin cannot be disabled once enabled, so the domain controller refuses, and the cmdlet
+stops with the error it answers. SambaAD sends the **ChangeOptionalFeature** request of the Active
+Directory Web Services with **Enable** set to false; samba-adws refuses to disable any feature.
 
 ## PARAMETERS
 
@@ -67,6 +63,9 @@ objects are found, the cmdlet returns a non-terminating error.
 
 This parameter can also get this object through the pipeline or you can set this parameter to an
 optional feature object instance.
+
+SambaAD: a GUID is looked for both as the **objectGUID** of the feature's object and as its
+**msDS-OptionalFeatureGUID**. The name of the feature, such as `Recycle Bin Feature`, names it too.
 
 ### -PassThru
 
@@ -93,6 +92,10 @@ domain or forest by providing one of the following values:
 The following example shows how to set this parameter to a domain naming context.
 
 `-Target "DC=corp,DC=Fabrikam,DC=com"`
+
+SambaAD: for the forest, the name is that of the forest root domain, and its distinguished name is
+accepted too; the scope is the partitions container. For a domain, the domain must be held by the
+domain controller that **Server** names.
 
 ### -WhatIf
 
