@@ -39,6 +39,9 @@ jobs:
       - name: Convert SDDL and claim documents
         shell: pwsh
         run: ./tests/test_sddl.ps1
+      - name: Build the Recycle Bin requests
+        shell: pwsh
+        run: ./tests/test_requests.ps1
       - name: Check the help of every cmdlet and its examples
         shell: pwsh
         run: ./tests/test_help.ps1

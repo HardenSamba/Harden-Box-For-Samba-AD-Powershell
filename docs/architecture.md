@@ -88,7 +88,7 @@ derives from one of the hand-written bases:
 - `ADCmdlet`, the root: resolves the controller from `-Server` or its
   fallbacks, opens the session on first use, refuses `-AuthType Basic`, turns
   transport failures and SOAP faults into the module's exceptions, and gives
-  every failure the error identifier shape of the Windows module. The 62
+  every failure the error identifier shape of the Windows module. The 17
   cmdlets not implemented derive from it directly and stop in
   `ProcessRecord`, either with `NotImplementedException` or with
   `ADNotSupportedException`.
@@ -128,7 +128,8 @@ types and lists, claims transformation policies and their links to trusts),
 `Cmdlets/AuthenticationPolicyCmdlets.cs` (authentication policies and silos,
 silo access and assignment), over `ADCmdlet.Services.cs` (the properties,
 filters and Get-, New-, Set- and Remove- flows these objects of the Services
-container share). All of them are
+container share). Wave W6 adds `Cmdlets/RecycleBinCmdlets.cs` (optional
+features enabled and disabled, deleted objects restored). All of them are
 over `ADCmdlet.Writing.cs` (parameters and properties turned into
 attribute changes, account bits and descriptor edits applied to the object's
 current state, values encoded by syntax). The shared reading code is in `ADCmdlet.Reading.cs` (identity resolution,
@@ -139,8 +140,11 @@ translated `-Filter` on the client for objects the module assembles, such as
 domain controllers.
 
 The classes are `partial` so that hand-written code can add to one cmdlet
-without editing generated code: `GetCmdlets.cs` gives `GetADObjectCommand` its
-refusal of `-IncludeDeletedObjects`.
+without editing generated code: `GetCmdlets.cs` gives `GetADObjectCommand` the
+controls of `-IncludeDeletedObjects`, which every read helper of
+`ADCmdlet.Reading.cs` sends when a cmdlet's `ReadControls` names them, and
+`RemoveObject` on the `Delete` too. Show Deactivated Links is sent
+non-critical, the others critical.
 
 ### Transport
 
@@ -163,9 +167,9 @@ The operations used today:
 | Operation | Endpoint | Used for |
 |---|---|---|
 | WS-Transfer `Get`, reference `11111111-1111-1111-1111-111111111111` | `Resource` | `Get-ADRootDSE`, and the default naming context a `Get-AD*` reads when no `-SearchBase` or `-Partition` is given |
-| WS-Transfer `Get`, reference a distinguished name, no selection | `Resource` | `-Properties *`: the whole object, one `Get` per object returned |
+| WS-Transfer `Get`, reference a distinguished name, no selection | `Resource` | `-Properties *`: the whole object, one `Get` per object returned; the same controls as the `Pull` form its body when deleted objects are read |
 | WS-Enumeration `Enumerate`, `LdapQuery` dialect | `Enumeration` | Every search, identity resolution included |
-| WS-Enumeration `Pull`, `MaxElements` the page size | `Enumeration` | Paging through a search |
+| WS-Enumeration `Pull`, `MaxElements` the page size | `Enumeration` | Paging through a search; with `-IncludeDeletedObjects`, and in `Restore-ADObject`, each `Pull` carries the Show Deleted and Show Deactivated Links controls in an `ad:controls` element after `MaxElements`, where MS-WSPELD places the controls of an enumeration |
 | WS-Enumeration `Release` | `Enumeration` | Ending a search that reached `-ResultSetSize` before its last page |
 
 An `Enumerate` carries an `adlq:LdapQuery` with the LDAP `Filter`, the
@@ -174,7 +178,7 @@ An `Enumerate` carries an `adlq:LdapQuery` with the LDAP `Filter`, the
 entries are `ad:distinguishedName` and `addata:<attribute>` for each attribute
 the cmdlet needs, as MS-WSDS 3.1.4.1 spells them. The namespaces and action
 URIs are those of MS-ADDM, MS-WSDS, MS-WSTIM and MS-ADCAP, in `Adws.cs`. The
-`TopologyManagement` endpoint is declared there and not used yet.
+`TopologyManagement` endpoint carries `ChangeOptionalFeature` only.
 
 The writes, in `DirectoryClient.Writing.cs`:
 
@@ -183,8 +187,10 @@ The writes, in `DirectoryClient.Writing.cs`:
 | WS-Transfer `Create`, an IMDA `AddRequest` | `ResourceFactory` | The `New-AD*` cmdlets: the attributes with their values, `ad:relativeDistinguishedName` (the escaped RDN with its type) and `ad:container-hierarchy-parent` |
 | WS-Transfer `Put`, an IMDA `ModifyRequest` | `Resource` | Every change: `Change` elements with `Operation` `add`, `delete` or `replace`; no value clears the attribute |
 | WS-Transfer `Put` of `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` | `Resource` | `Rename-ADObject` and `Move-ADObject`, in a request of its own |
-| WS-Transfer `Delete` | `Resource` | The `Remove-AD*` cmdlets, with the tree-delete control in the body for `-Recursive` |
+| WS-Transfer `Delete` | `Resource` | The `Remove-AD*` cmdlets, with the tree-delete control in the body for `-Recursive`; `Remove-ADObject -IncludeDeletedObjects` puts the Show Deleted and Show Deactivated Links controls before it |
+| WS-Transfer `Put` on a deleted object: `isDeleted` deleted, `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` replaced, the Show Deleted control in the `ModifyRequest` | `Resource` | `Restore-ADObject`; samba-adws after 1.0.7 turns it into the one modify of an undelete, MS-ADTS 3.1.1.5.3.7.2 |
 | MS-ADCAP `SetPassword`, `ChangePassword` | `AccountManagement` | Passwords, with the `ca:Server` header |
+| MS-ADCAP `ChangeOptionalFeature` (3.4.4.1): `DistinguishedName`, `Enable`, `FeatureId` | `TopologyManagement` | `Enable-` and `Disable-ADOptionalFeature`, with the `ca:Server` header; the scope is the partitions container or a domain's naming context, the feature its `msDS-OptionalFeatureGUID` |
 
 Both IMDA requests carry the `IdentityManagementOperation` header the
 specification requires and spell attribute types `addata:<name>`, the text the
@@ -346,6 +352,10 @@ The generator's own tables decide the rest. `IMPLEMENTED` names the cmdlets
 that derive from a hand-written base and the parameters that base declares;
 `OUT_OF_REACH` names the cmdlets no Samba controller can back, with the reason
 each one's error gives. Every other cmdlet stops with `NotImplementedException`.
+Besides the `Remove-` cmdlets, `HIGH_IMPACT_NOUNS` and `HIGH_IMPACT_CMDLETS`
+name the cmdlets whose `ConfirmImpact` is `High`, which ask for confirmation by
+default: the functional levels, the operations master roles, and
+`Enable-ADOptionalFeature`.
 A cmdlet whose Windows counterpart has no `-Server` gets one; `Sync-ADObject`
 keeps its `-Destination`, whose alias is `Server` on Windows too. A cmdlet
 that has `-Server` in some of its sets only gets it in the others too:
@@ -410,7 +420,8 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | A stock Samba controller does not advertise ADWS through the domain controller locator; the owner has a patch, not part of Samba | Every cmdlet takes `-Server`, and no cmdlet looks for a controller on its own |
 | The server finds an object only by its distinguished name | A GUID, SID or account-name identity costs a search of the partition before the object is read |
 | The search `Scope` must be spelled `Base`, `OneLevel` or `Subtree` | The scope is sent by name; another spelling made the server search the whole subtree |
-| Controls such as show-deleted, permissive modify and the security descriptor flags are ignored; a delete honours only tree delete | `Get-ADObject -IncludeDeletedObjects` and `Remove-ADObject -IncludeDeletedObjects` raise `ADNotSupportedException`; the membership cmdlets compare with the group's members before writing; a descriptor is written back whole |
+| Controls such as show-deleted, permissive modify and the security descriptor flags are ignored; a delete honours only tree delete. The samba-adws changes after 1.0.7 apply show-deleted, show-recycled and show deactivated links on a `Get` and on the first `Pull` of an enumeration, and forward them on a `Delete` | `Get-ADObject -IncludeDeletedObjects`, `Restore-ADObject` and `Remove-ADObject -IncludeDeletedObjects` need those changes, and find no deleted object without them; the membership cmdlets compare with the group's members before writing; a descriptor is written back whole |
+| Up to 1.0.7, `ChangeOptionalFeature` writes `msDS-EnabledFeature` of the scope, a system-only attribute every controller refuses, and a `Put` that removes `isDeleted` renames the deleted object first, which the directory refuses; the changes after 1.0.7 write `enableOptionalFeature` on the rootDSE and make the undelete one modify. A stock Samba refuses `enableOptionalFeature` from any account but its system account, and once the Recycle Bin is enabled fails to restore; the HardenSamba Samba build with `harden:recycle bin = yes` does both as Windows does | `Enable-ADOptionalFeature` and `Restore-ADObject` send what the specifications describe and report the server's refusal |
 | A second change of the same attribute in one `Put` replaces the first | Such changes go in successive `Put` requests, checked first against the values held |
 | A move without the RDN rebuilds it unescaped | A rename or move always sends the RDN and the parent |
 | `ChangePassword` fails: Samba wants the client's address, which the server's connection does not carry | `Set-ADAccountPassword -OldPassword` fails; `-Reset` works |
@@ -451,6 +462,7 @@ Found against the installed samba-adws 1.0.2 on the lab controller:
 | `debian/` | Debian packaging |
 | `tests/test_cmdlet_surface.ps1` | The cmdlet surface against the inventory, offline |
 | `tests/test_filter.ps1` | The `-Filter` translation, offline |
+| `tests/test_requests.ps1` | The Recycle Bin request bodies and controls, offline |
 | `tests/test_help.ps1` | The help of every cmdlet and its examples, offline |
 | `tests/test_install.ps1` | The installer, unprivileged |
 | `tests/test_live.ps1` | The module against a real controller, read-only |

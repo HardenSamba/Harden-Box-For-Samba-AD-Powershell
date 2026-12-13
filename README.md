@@ -46,7 +46,7 @@ authenticates with the caller's Kerberos ticket.
 `tests/test_live.ps1` passed 186 of 186 checks against a lab controller
 running Samba AD 4.22 and samba-adws 1.0.6, without writing anything.
 
-**93 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
+**96 write cmdlets work too:** `New-`, `Set-` and `Remove-` for `ADUser`,
 `ADComputer`, `ADGroup`, `ADOrganizationalUnit` and `ADObject`;
 `Rename-ADObject` and `Move-ADObject`; `Add-` and `Remove-ADGroupMember`, `Add-`
 and `Remove-ADPrincipalGroupMembership`; `Enable-ADAccount`,
@@ -68,15 +68,20 @@ and `Remove-ADPrincipalGroupMembership`; `Enable-ADAccount`,
 `Remove-ADResourcePropertyListMember`, `Add-` and
 `Remove-ADCentralAccessPolicyMember`, `Set-` and
 `Clear-ADClaimTransformLink`, `Grant-` and
-`Revoke-ADAuthenticationPolicySiloAccess` and
-`Set-ADAccountAuthenticationPolicySilo`. Sites and subnets are checked as
+`Revoke-ADAuthenticationPolicySiloAccess`,
+`Set-ADAccountAuthenticationPolicySilo`; `Enable-` and
+`Disable-ADOptionalFeature` and `Restore-ADObject`. Sites and subnets are checked as
 `samba-tool sites` checks them; claim types, authentication policies and
 silos as `samba-tool domain claim`, `samba-tool domain auth` and `samba-tool
 user auth silo` check them. `Move-ADDirectoryServerOperationMasterRole`
 seizes roles with `-Force`, as `samba-tool fsmo seize --force` does, but
 cannot transfer one: samba-adws cannot send the rootDSE operation the
 protocol requires, so a transfer raises `ADNotSupportedException`, and
-`samba-tool fsmo transfer` does it meanwhile. `tests/test_live_write.ps1` passed 186
+`samba-tool fsmo transfer` does it meanwhile. The Recycle Bin cmdlets of W6,
+and `Get-ADObject -IncludeDeletedObjects`, need a samba-adws release after
+1.0.7 and, for the Recycle Bin itself, the HardenSamba Samba build with
+`harden:recycle bin = yes`; they have not been run against a controller yet,
+and no live test covers them. `tests/test_live_write.ps1` passed 186
 of 186 checks against the same controller, all inside an organizational unit
 it creates and removes, on a password policy of its own, on sites, links, a
 bridge, a server object and subnets of its own, and on claim types, resource
@@ -92,11 +97,10 @@ controller and no trust.
 **All 151 cmdlets of the Windows module are exported, with its parameters.**
 `tests/test_cmdlet_surface.ps1` compares each one with the inventory taken from
 Microsoft Learn: parameter sets, names, types, mandatory flags, positions,
-pipeline bindings and aliases. Of the 20 that are not implemented:
+pipeline bindings and aliases. Of the 17 that are not implemented:
 
-- 9 can be backed by a Samba controller. They are not implemented yet and
+- 6 can be backed by a Samba controller. They are not implemented yet and
   stop with `System.NotImplementedException`, naming themselves:
-  `Enable-` and `Disable-ADOptionalFeature`, `Restore-ADObject`,
   `Sync-ADObject` and five replication reads.
 - 11 cannot be backed by a Samba controller. They stop with
   `SambaAD.Management.ADNotSupportedException`, saying why. `OUT_OF_REACH` in
@@ -114,7 +118,7 @@ The rest is planned in waves, in this order:
 | W3 | Policies, service accounts and the domain (done) |
 | W4 | Topology (done) |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos (done) |
-| W6 | The Recycle Bin, which needs work on the server |
+| W6 | The Recycle Bin and deleted objects (done; needs samba-adws after 1.0.7, and the HardenSamba Samba build to enable the Recycle Bin) |
 | W7 | Replication state, which needs data from Samba and the server |
 
 Samba AD 4.22 has the schema for authentication policies and silos, claim
@@ -126,8 +130,8 @@ What is in this repository today:
 
 | Present | Absent |
 |---|---|
-| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 9 cmdlets, implemented by the waves above |
-| 38 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount`, the password replication policy, the sites, subnets, site links, bridges and connections, and the claim types, resource properties, central access rules and policies, transformation policies, authentication policies and silos; 93 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels, the password replication policy, the sites, subnets, site links, bridges and connections, a server moved between sites, and the claims, central access and authentication policy objects with silo access and assignment | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
+| The `SambaAD` binary module, with the 151 cmdlets of the Windows module and their parameters | 6 cmdlets, implemented by the waves above |
+| 38 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount`, the password replication policy, the sites, subnets, site links, bridges and connections, and the claim types, resource properties, central access rules and policies, transformation policies, authentication policies and silos; 96 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels, the password replication policy, the sites, subnets, site links, bridges and connections, a server moved between sites, the claims, central access and authentication policy objects with silo access and assignment, optional features such as the Recycle Bin, and the restore of deleted objects | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any read or write of a directory from Windows: CI only builds the module there and runs the cmdlet surface, help and installer tests |
 | Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; releases since 0.3.0, published in a signed APT archive and on the PowerShell Gallery; this version is 0.5.0 | The package in the ecosystem's archive, `hardensamba-apt` |
@@ -188,8 +192,10 @@ in [`docs/cmdlets.md`](docs/cmdlets.md#what-is-implemented).
   `tests/test_live.ps1` covers; no failure has been compared with a run of the
   Windows module.
 
-`Get-ADObject -IncludeDeletedObjects` stops with `ADNotSupportedException`: the
-server ignores the show-deleted control.
+`Get-ADObject -IncludeDeletedObjects` sends the Show Deleted and Show
+Deactivated Links controls, as the Windows cmdlet does, and returns deleted
+objects with their `Deleted` property; samba-adws applies them from its
+release after 1.0.7. `Restore-ADObject` restores what it returns.
 
 What the module will **not** do is reimplement Kerberos or the ADWS server.
 Kerberos comes from the system libraries through .NET, and the server is
@@ -342,7 +348,8 @@ sh tools/build_deb.sh       # leaves dist/samba-powershell_<version>_all.deb
 the reference packages it compiles against. `tools/build_deb.sh` builds the
 package from a checkout, without root and without leaving anything else in it;
 the build runs `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1`,
-`tests/test_sddl.ps1` and `tests/test_help.ps1` when `pwsh` is installed, unless
+`tests/test_sddl.ps1`, `tests/test_requests.ps1` and `tests/test_help.ps1` when
+`pwsh` is installed, unless
 `DEB_BUILD_OPTIONS=nocheck` is set. `sudo apt install
 ./dist/samba-powershell_*_all.deb` installs the result.
 
@@ -444,7 +451,9 @@ Against the samba-adws release tried, 1.0.2:
   ([samba-adws#17](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-ADWS/issues/17));
 - the search scope must be spelled `Base`, `OneLevel` or `Subtree`;
 - controls such as show-deleted, permissive modify and the security descriptor
-  flags are ignored; a delete honours only the tree-delete control;
+  flags are ignored; a delete honours only the tree-delete control (the
+  samba-adws changes after 1.0.7 apply show-deleted, show-recycled and show
+  deactivated links to a Get and a Pull, and forward them on a Delete);
 - changing a password with the current one (`Set-ADAccountPassword
   -OldPassword`) fails on the server, which cannot give Samba the client's
   address; `-Reset` works;
@@ -521,9 +530,10 @@ of the ecosystem, facing the operator.
 | Cross-module interoperability testing | `interop-test-suite` |
 | The ecosystem's APT repository, the package's future home | `hardensamba-apt` |
 
-Some cmdlets need behaviour the server does not have yet: the Recycle Bin, W6,
-needs the show-deleted control, and replication state, W7, needs data from Samba
-and the server.
+Some cmdlets need behaviour the server does not have yet: replication state,
+W7, needs data from Samba and the server. The Recycle Bin, W6, needs a
+samba-adws release after 1.0.7, and a Samba that enables and restores as
+Windows does: the HardenSamba build with `harden:recycle bin = yes`.
 
 This module must never depend on `hardensamba`, the image itself. That direction
 is forbidden by the contract: the image depends on modules, not the reverse. If
@@ -544,6 +554,7 @@ sh tools/build_module.sh                               # warnings are errors
 pwsh -NoProfile -File tests/test_cmdlet_surface.ps1    # the 151 cmdlets and their parameters
 pwsh -NoProfile -File tests/test_filter.ps1            # -Filter translation
 pwsh -NoProfile -File tests/test_sddl.ps1              # SDDL conversion, claim documents
+pwsh -NoProfile -File tests/test_requests.ps1          # Recycle Bin request bodies
 pwsh -NoProfile -File tests/test_install.ps1           # Install-SambaAD.ps1, unprivileged
 ```
 
@@ -638,8 +649,8 @@ passes with extra software installed is a defect in the test.
 - `module`, in a `debian:stable` container, installs the .NET SDK and
   PowerShell from Microsoft's repository, checks that the generated code is
   current, builds the module, and runs `tests/test_cmdlet_surface.ps1`,
-  `tests/test_filter.ps1`, `tests/test_sddl.ps1`, `tests/test_help.ps1` and
-  `tests/test_install.ps1`.
+  `tests/test_filter.ps1`, `tests/test_sddl.ps1`, `tests/test_requests.ps1`,
+  `tests/test_help.ps1` and `tests/test_install.ps1`.
 - `windows`, on `windows-latest`, builds the module and runs
   `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
   `tests/test_install.ps1`. It passes, and it reads and writes no directory.

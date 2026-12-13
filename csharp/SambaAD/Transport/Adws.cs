@@ -31,8 +31,17 @@ public static class Adws
     public const string SetPassword = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions/AccountManagement/SetPassword";
     public const string ChangePassword = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions/AccountManagement/ChangePassword";
 
+    // The topology management custom action of MS-ADCAP 3.4.4.1 that enables
+    // or disables an optional feature.
+    public const string ChangeOptionalFeature = "http://schemas.microsoft.com/2008/1/ActiveDirectory/CustomActions/TopologyManagement/ChangeOptionalFeature";
+
     // The LDAP control that deletes an object with everything under it.
     public const string TreeDeleteControl = "1.2.840.113556.1.4.805";
+
+    // The LDAP controls of MS-ADTS 3.1.1.3.4.1 that show deleted objects and
+    // deactivated links, the two -IncludeDeletedObjects sends.
+    public const string ShowDeletedControl = "1.2.840.113556.1.4.417";
+    public const string ShowDeactivatedLinkControl = "1.2.840.113556.1.4.2065";
 
     // The object reference ADWS reads as the RootDSE, MS-WSDS 2.1.
     public const string RootDseReference = "11111111-1111-1111-1111-111111111111";

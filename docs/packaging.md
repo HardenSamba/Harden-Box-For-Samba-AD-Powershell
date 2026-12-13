@@ -111,7 +111,8 @@ every package build downloads the reference packages from nuget.org and fails
 without access to it.
 
 The build then runs the offline tests, `tests/test_cmdlet_surface.ps1`,
-`tests/test_filter.ps1`, `tests/test_sddl.ps1` and `tests/test_help.ps1`, against
+`tests/test_filter.ps1`, `tests/test_sddl.ps1`, `tests/test_requests.ps1` and
+`tests/test_help.ps1`, against
 the built module, unless `DEB_BUILD_OPTIONS=nocheck` is set. When `pwsh` is not
 installed it says so and skips them; `powershell` is a build dependency only for
 them, which the `<!nocheck>` profile marks.
@@ -433,7 +434,8 @@ PowerShell by the documented steps above, then:
    drift from `csharp/codegen/cmdlets.json`, nor the help from its pages;
 2. builds the module with `tools/build_module.sh`;
 3. runs `tests/test_cmdlet_surface.ps1`, `tests/test_filter.ps1`,
-   `tests/test_sddl.ps1`, `tests/test_help.ps1` and `tests/test_install.ps1`.
+   `tests/test_sddl.ps1`, `tests/test_requests.ps1`, `tests/test_help.ps1` and
+   `tests/test_install.ps1`.
 
 The `windows` job, on `windows-latest`, installs the .NET 8 SDK, builds the
 module and runs `tests/test_cmdlet_surface.ps1`, `tests/test_help.ps1` and
@@ -521,8 +523,8 @@ One tag is suppressed by name:
 
 ## Not done yet
 
-- 38 cmdlets read the directory and 93 write to it; `docs/cmdlets.md` lists
-  them. The 9 others that a Samba controller can back are exported with the
+- 38 cmdlets read the directory and 96 write to it; `docs/cmdlets.md` lists
+  them. The 6 others that a Samba controller can back are exported with the
   Windows module's parameters and raise `System.NotImplementedException` naming
   themselves; the 11 it cannot back raise `ADNotSupportedException` saying why;
   `OUT_OF_REACH` in `csharp/codegen/generate.py` lists them with the reason.

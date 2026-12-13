@@ -19,6 +19,12 @@ alias of `-Destination`. `test_filter.ps1` translates `-Filter` expressions into
 LDAP filters and compares each with the one expected: every operator, the
 precedence of `-not`, `-and` and `-or`, `$null`, escaping, Windows property names,
 the flag properties such as `Enabled`, variables, and the constructs refused.
+`test_requests.ps1` builds the bodies the Recycle Bin cmdlets send and checks
+each element: the `ChangeOptionalFeature` request of `Enable-` and
+`Disable-ADOptionalFeature`, the `Put` of `Restore-ADObject` with its Show
+Deleted control, and the controls of `-IncludeDeletedObjects` on a `Pull`;
+then that these cmdlets stop with `SambaAD.ServerRequired` without a server,
+and that only `Enable-ADOptionalFeature` asks for confirmation by default.
 `test_sddl.ps1` converts the 71 SDDL texts of `sddl_cases.tsv` into binary
 security descriptors and back, conditional ACEs included, and compares each
 with the bytes and the text Samba 4.22's own conversion gave for it
@@ -34,12 +40,13 @@ SambaAD cmdlet in it: it names a controller with `-Server`, as a host name,
 with port 389 or 3268 if any, and uses only parameters of one of the cmdlet's
 parameter sets, splatted ones included; and the example calls no command that
 does not exist. None of them contacts a server, writes anything or needs
-privileges. The package build runs all four.
+privileges. The package build runs all five.
 
 ```bash
 pwsh -NoProfile -File tests/test_cmdlet_surface.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_filter.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_sddl.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
+pwsh -NoProfile -File tests/test_requests.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 pwsh -NoProfile -File tests/test_help.ps1 [-ModulePath build/module/SambaAD/SambaAD.psd1]
 ```
 

@@ -37,7 +37,7 @@ pwsh -NoProfile -File tests/test_cmdlet_surface.ps1
 
 ## What is implemented
 
-131 cmdlets work: 38 reads and 93 writes.
+134 cmdlets work: 38 reads and 96 writes.
 
 The typed reads, with the Identity, Filter and LdapFilter parameter sets:
 
@@ -144,8 +144,8 @@ A `-Properties` name that is neither a property of the object type nor an
 attribute of the controller's schema stops the cmdlet with an
 `ArgumentException`, as on Windows: `One or more properties are invalid.`
 
-`Get-ADObject -IncludeDeletedObjects` raises `ADNotSupportedException`: deleted
-objects are read through the show-deleted control, which the server ignores.
+`Get-ADObject -IncludeDeletedObjects` reads deleted objects: see
+[The Recycle Bin and deleted objects](#the-recycle-bin-and-deleted-objects).
 
 `Get-ADRootDSE` returns every attribute the RootDSE publishes. It accepts
 `-Properties` and returns the same attributes whatever it names. Its values
@@ -156,7 +156,7 @@ are always lists.
 
 ### Writes
 
-93 cmdlets write; those of policies, service accounts and the domain are
+96 cmdlets write; those of policies, service accounts and the domain are
 described [below](#policies-service-accounts-and-the-domain), those of the
 topology [after them](#topology), and those of claims, central access and
 authentication policies [last](#claims-central-access-and-authentication-policies). Each resolves its
@@ -263,9 +263,9 @@ What the writes do not do yet:
   the object with `-Properties` naming it first.
 - `Set-ADAccountPassword -OldPassword` fails on samba-adws 1.0.2, which cannot
   give Samba the client's address that a password change needs.
-- `Remove-ADObject -IncludeDeletedObjects` and `Move-ADObject -TargetServer`
-  naming another server raise `ADNotSupportedException`: the server forwards
-  neither the show-deleted nor the cross-domain move control.
+- `Move-ADObject -TargetServer` naming another server raises
+  `ADNotSupportedException`: the server does not forward the cross-domain move
+  control.
 
 ### Policies, service accounts and the domain
 
@@ -809,21 +809,102 @@ What these cmdlets do not do yet:
 - The default property sets come from Microsoft's documentation and published
   output, not from a run against Windows.
 
+### The Recycle Bin and deleted objects
+
+Wave W6. The three cmdlets, `Get-ADObject -IncludeDeletedObjects` and
+`Remove-ADObject -IncludeDeletedObjects` need
+samba-adws with the changes made after 1.0.7, and the Recycle Bin itself a
+Samba that enables and restores as Windows does: the HardenSamba Samba build,
+with `harden:recycle bin = yes` in `smb.conf` on every domain controller of
+the forest. None of them has been run against a controller yet.
+
+| Cmdlet | What is sent |
+|---|---|
+| `Get-ADObject -IncludeDeletedObjects` | The Show Deleted (`1.2.840.113556.1.4.417`) and Show Deactivated Links (`1.2.840.113556.1.4.2065`) controls on every `Pull` of a search and in the body of a `Get`, as MS-WSPELD places them, Show Deleted critical and Show Deactivated Links not, since a stock Samba refuses it critical; the objects carry the `Deleted` property |
+| `Remove-ADObject -IncludeDeletedObjects` | The same two controls on the reads that find the object and in the body of the `Delete`, followed by the tree-delete control (`1.2.840.113556.1.4.805`) with `-Recursive`: it empties the Recycle Bin, the directory recycling a deleted object once the Recycle Bin is enabled |
+| `Enable-ADOptionalFeature` | The `ChangeOptionalFeature` custom action of MS-ADCAP 3.4.4.1 on the `TopologyManagement` endpoint, with the `ca:Server` header: `DistinguishedName` the scope, `Enable` `true`, `FeatureId` the feature's `msDS-OptionalFeatureGUID` |
+| `Disable-ADOptionalFeature` | The same action with `Enable` `false` |
+| `Restore-ADObject` | A `Put` on the deleted object: `isDeleted` deleted, `ad:relativeDistinguishedName` and `ad:container-hierarchy-parent` replaced, the Show Deleted control in the `ModifyRequest` |
+
+- **The feature.** `-Identity` takes the feature's name, such as `Recycle Bin
+  Feature`, its distinguished name, or a GUID, looked for both as its
+  `objectGUID` and as its `msDS-OptionalFeatureGUID`.
+- **The scope.** `-Scope ForestOrConfigurationSet` writes to the partitions
+  container, `CN=Partitions,<configuration naming context>`; `-Target` must
+  name the forest: the DNS or NetBIOS name of its root domain, the root
+  domain's distinguished name or the partitions container. `-Scope Domain`
+  takes the naming context of the domain `-Target` names as `Get-ADDomain
+  -Identity` takes it, which must be held by the controller `-Server` names.
+  `Unknown` is refused. The feature must apply to the scope, as
+  `msDS-OptionalFeatureFlags` says: 1 for the forest, 2 for a domain. The
+  Recycle Bin is a forest feature.
+- **Enabling.** Before anything is sent, `Enable-ADOptionalFeature` checks the
+  forest functional level against `msDS-RequiredForestBehaviorVersion`, and
+  for a domain scope the domain's against `msDS-RequiredDomainBehaviorVersion`
+  (an `ADException` naming both levels), and that the scope is not among the
+  objects of `msDS-EnabledFeatureBL` already (`The optional feature 'Recycle
+  Bin Feature' is already enabled on '...'.`). A feature that cannot be
+  disabled (flag 4 of `msDS-OptionalFeatureFlags` unset), such as the Recycle
+  Bin, is announced with the warning of the Windows cmdlet, `Enabling
+  'Recycle Bin Feature' on '...' is an irreversible action! ...`, and the
+  cmdlet's `ConfirmImpact` is `High`: it asks for confirmation unless
+  `-Confirm:$false`. The directory checks the right, *Manage Optional
+  Features*, which the Enterprise Admins hold, and, in the HardenSamba build,
+  turns every existing tombstone into a recycled object.
+- **Disabling.** `Disable-ADOptionalFeature` checks the feature and the scope
+  only, and reports the server's refusal: samba-adws refuses to disable any
+  feature, and a directory refuses to disable the Recycle Bin.
+- **Restoring.** `Restore-ADObject -Identity` takes a deleted object read by
+  `Get-ADObject -IncludeDeletedObjects`, its distinguished name, or its GUID,
+  looked for in `-Partition`, the domain by default; a name is refused as for
+  the other `ADObject` cmdlets. Every read carries the controls of
+  `-IncludeDeletedObjects`. The object must carry `isDeleted` (an
+  `ADException` otherwise). `isRecycled` is not checked: Samba sets it on
+  every tombstone made while the Recycle Bin is disabled, and those are
+  restored as a Windows controller reanimates a tombstone; once the Recycle
+  Bin is enabled a recycled object is not returned under Show Deleted (only
+  Show Recycled shows it), so it is not found
+  (`ADIdentityNotFoundException`). The relative name keeps the
+  deleted object's naming attribute, with the value of `-NewName`, else
+  `msDS-LastKnownRDN`; the parent is `-TargetPath`, found as
+  `Move-ADObject -TargetPath` is, else `lastKnownParent`, and an object
+  without one needs `-TargetPath`. The directory refuses a parent that does
+  not exist or is itself deleted. `-PassThru` reads the restored object back.
+- **Against older software.** samba-adws up to 1.0.7 applies none of the
+  controls on a `Get` or a `Pull`, so `-IncludeDeletedObjects` returns no
+  deleted object, and only tree delete on a `Delete`, so `Remove-ADObject
+  -IncludeDeletedObjects` does not find the deleted object; its
+  `ChangeOptionalFeature` writes `msDS-EnabledFeature`, which every controller
+  refuses as `can only be modified as system`; and it
+  renames the deleted object of a restore, which the directory refuses. A
+  stock Samba refuses `enableOptionalFeature` from any account but its own
+  system account, `rootdse: Insufficient rights for enableoptionalfeature`.
+
+What these cmdlets do not do yet:
+
+- None of them, nor `-IncludeDeletedObjects`, is covered by the live tests:
+  enabling the Recycle Bin cannot be undone, and the lab forest must not
+  change. `tests/test_requests.ps1` checks the request bodies offline.
+- Which form of the restore `Put` the Windows cmdlet sends was not observed:
+  samba-adws takes the relative name and parent sent here, a
+  `distinguishedName`, or neither.
+- The errors of the checks made before sending were not compared with the
+  Windows cmdlet's; the warning text follows its published output.
+
 Every other cmdlet is exported, binds its parameters as on Windows, and stops.
 
 ## Not implemented and not supported
 
 The two errors mean different things, and a script can tell them apart.
 
-**Not implemented yet.** 9 cmdlets that a Samba controller can back stop with
+**Not implemented yet.** 6 cmdlets that a Samba controller can back stop with
 a terminating `System.NotImplementedException`, category `NotImplemented`,
-whose message names the cmdlet: `Restore-ADObject is not implemented in
+whose message names the cmdlet: `Sync-ADObject is not implemented in
 SambaAD yet.` They stop once their parameters are bound, before a server is named or
 contacted, so they raise this error with or without `-Server`. They are the
 work of the [waves still to come](#still-to-come).
 
-They are `Enable-` and `Disable-ADOptionalFeature`, `Restore-ADObject`,
-`Sync-ADObject`, and the replication reads `Get-ADReplicationAttributeMetadata`,
+They are `Sync-ADObject`, and the replication reads `Get-ADReplicationAttributeMetadata`,
 `Get-ADReplicationFailure`, `Get-ADReplicationPartnerMetadata`,
 `Get-ADReplicationQueueOperation` and
 `Get-ADReplicationUpToDatenessVectorTable`.
@@ -851,9 +932,9 @@ category `NotImplemented`, whose message gives the reason:
 | `Undo-ADServiceAccountMigration` | delegated managed service accounts are absent from the Samba schema |
 | `Show-ADAuthenticationPolicyExpression` | it opens a Windows dialog box |
 
-The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Two parameters of
+The list is `OUT_OF_REACH` in `csharp/codegen/generate.py`. Parameters of
 implemented cmdlets raise the same exception: `-AuthType Basic` and
-`Get-ADObject -IncludeDeletedObjects`; and so does
+`Move-ADObject -TargetServer` naming another server; and so does
 `Move-ADDirectoryServerOperationMasterRole` for a role to transfer without
 `-Force`, which samba-adws cannot transfer yet, and for a RID master seized by
 a controller without a RID set (see [Topology](#topology)).
@@ -1088,7 +1169,7 @@ sets and property tables are in `csharp/SambaAD/Data/ADTypes.cs`.
 
 | Type | Default properties |
 |---|---|
-| `ADObject` | DistinguishedName, Name, ObjectClass, ObjectGUID |
+| `ADObject` | DistinguishedName, Name, ObjectClass, ObjectGUID; and Deleted with `Get-ADObject -IncludeDeletedObjects` |
 | `ADOrganizationalUnit` | City, Country, DistinguishedName, LinkedGroupPolicyObjects, ManagedBy, Name, ObjectClass, ObjectGUID, PostalCode, State, StreetAddress |
 | `ADGroup` | DistinguishedName, GroupCategory, GroupScope, Name, ObjectClass, ObjectGUID, SamAccountName, SID |
 | `ADComputer` | DistinguishedName, DNSHostName, Enabled, Name, ObjectClass, ObjectGUID, SamAccountName, SID, UserPrincipalName |
@@ -1309,7 +1390,7 @@ The implementation proceeds in waves, each one a group of cmdlets moved from
 | W3 | Policies, service accounts and the domain | Done, with the limits listed under [Policies, service accounts and the domain](#policies-service-accounts-and-the-domain) |
 | W4 | Topology | Done, with the limits listed under [Topology](#topology); moving an operations master role waits for samba-adws |
 | W5 | Claim types, resource properties, central access policies and rules, authentication policies and silos | Done, with the limits listed under [Claims, central access and authentication policies](#claims-central-access-and-authentication-policies); `Show-ADAuthenticationPolicyExpression` is not supported |
-| W6 | The Recycle Bin and deleted objects | Server work: the show-deleted control is ignored today |
+| W6 | The Recycle Bin and deleted objects | Done, with the limits listed under [The Recycle Bin and deleted objects](#the-recycle-bin-and-deleted-objects); needs samba-adws after 1.0.7, and the HardenSamba Samba build to enable the Recycle Bin |
 | W7 | Replication state | Data that Samba or the server does not expose yet |
 
 Besides the cmdlets:
