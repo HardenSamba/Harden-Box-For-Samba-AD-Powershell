@@ -405,10 +405,8 @@ repository can neither read a key from a workflow of their own nor publish alone
 | `APT_SIGNING_KEY` | the private key that signs the archive; required | `sh tools/make_apt_signing_key.sh`, once the workflow is on the default branch, makes the environment and the key and starts the release |
 | `PSGALLERY_API_KEY` | an API key of a gallery account, with the scope "Push new packages and package versions" and a glob pattern that matches `SambaAD`; without it the gallery is skipped with a notice | `gh secret set PSGALLERY_API_KEY --repo HardenSamba/Harden-Box-For-Samba-AD-Powershell --env release` |
 
-The ecosystem's own archive is `hardensamba-apt`, whose pipeline has no origin
-yet and calls choosing one a decision for its owner. This archive uses the layout
-that repository decided, `pool/main/<initial>/<source>/`, without its two
-channels, so moving the package there later changes the client's source line and
+This archive uses Debian's own pool layout, `pool/main/<initial>/<source>/`, so
+moving the package to another archive later changes the client's source line and
 nothing else. GitHub Pages serves a site only from a public repository on the
 organisation's plan, which is why this repository is public. Pages caps a site at
 1 GB and caches for ten minutes, so a new version can take that long to appear.

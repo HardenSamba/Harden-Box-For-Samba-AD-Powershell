@@ -5,8 +5,8 @@
 #   sh tools/apt_publish.sh <archive-root> [key-id]
 #
 # The pool, pool/main/s/samba-powershell/*.deb, is the whole state. The layout is
-# the one hardensamba-apt decided (docs/packaging.md), so this archive can move
-# there unchanged once that one has an origin. The package is Architecture: all
+# Debian's own (docs/packaging.md), so this archive can move to another one
+# unchanged. The package is Architecture: all
 # and one build runs on every release listed, so every suite indexes one pool.
 # Without a key the indexes are left unsigned, which apt refuses to use.
 
