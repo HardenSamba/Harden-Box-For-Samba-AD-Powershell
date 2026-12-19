@@ -251,7 +251,7 @@ for administering the machine you are logged into.
 on `powershell` all the same, and the documented source of both is Microsoft's
 APT repository; [`docs/packaging.md`](docs/packaging.md) gives the commands and
 the reasoning. Whether that satisfies contract rule 7.2 is open in
-[hardensamba-modulekit#6](https://github.com/HardenSamba/hardensamba-modulekit/issues/6).
+[modulekit issue #6](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/issues/6).
 
 ## Installation
 
@@ -631,8 +631,11 @@ modulekit validate .
 If `modulekit` is not installed, run it from a checkout:
 
 ```bash
-# hardensamba-modulekit is private: this needs access to the organisation.
-git clone https://github.com/HardenSamba/hardensamba-modulekit /tmp/mk
+# The contract and modulekit remain at commit 38518f4 of
+# Harden-Box-For-Samba-AD-Sysvol-Replication, formerly hardensamba-modulekit,
+# whose main branch now holds another module.
+git clone https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication /tmp/mk
+git -C /tmp/mk checkout --quiet 38518f4332f589700ff21bf0a2b7d97b769e7557
 PYTHONPATH=/tmp/mk/src python3 -m modulekit.cli validate .
 ```
 
@@ -661,11 +664,10 @@ passes with extra software installed is a defect in the test.
   [`docs/packaging.md`](docs/packaging.md#what-ci-checks) describes.
 
 What no job does is check the contract. `modulekit validate .` is not run in
-CI: `hardensamba-modulekit` is private and `GITHUB_TOKEN` cannot clone it.
-The manifest and the write surface are verified locally only, by `modulekit`
+CI. The manifest and the write surface are verified locally only, by `modulekit`
 on a developer machine and by the `check-standard` skill in `.claude/skills/`.
-Tracked in
-[HardenSamba/hardensamba#5](https://github.com/HardenSamba/hardensamba/issues/5).
+The validator is public now, at commit 38518f4 of
+Harden-Box-For-Samba-AD-Sysvol-Replication, so a CI job could check it out.
 
 No check gates a merge: the default branch has no protection, so a green tick
 is not a condition of merging here.
