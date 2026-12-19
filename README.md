@@ -134,7 +134,7 @@ What is in this repository today:
 | 38 read cmdlets: the typed `Get-AD*` reads with the `Identity`, `Filter` and `LDAPFilter` parameter sets, the domain, forest and domain controllers, group membership, `Search-ADAccount`, the password replication policy, the sites, subnets, site links, bridges and connections, and the claim types, resource properties, central access rules and policies, transformation policies, authentication policies and silos; 96 write cmdlets: creation, change, removal, rename and move of the core objects, group membership, passwords and account control, password policies, managed service accounts, the domain, the forest, functional levels, the password replication policy, the sites, subnets, site links, bridges and connections, a server moved between sites, the claims, central access and authentication policy objects with silo access and assignment, optional features such as the Recycle Bin, and the restore of deleted objects | Format data (`Format.ps1xml`): PowerShell's default rule picks each view, a list for an object of more than four properties |
 | `-Filter` translated to LDAP on the client | The `AD:` drive |
 | Offline PowerShell tests, an installer test, package tests, a read-only live acceptance test and a live write test | Any read or write of a directory from Windows: CI only builds the module there and runs the cmdlet surface, help and installer tests |
-| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; releases since 0.3.0, published in a signed APT archive and on the PowerShell Gallery; this version is 0.6.0 | The package in the ecosystem's archive, `hardensamba-apt` |
+| Debian packaging under `debian/`, built by `tools/build_deb.sh`; `Install-SambaAD.ps1` for a standalone module; releases since 0.3.0, published in a signed APT archive and on the PowerShell Gallery; this version is 0.6.0 | — |
 | A CI workflow: the module on `debian:stable`, the package in fresh `debian:stable` containers, and a Windows job | Any contract or coding standard check in CI |
 | `MODULE.yaml`, declaring the surface, the dependency on `samba-adws` and the paths written | A configuration file, or code that reads one |
 
@@ -514,21 +514,11 @@ controller without samba-adws answers none of the cmdlets.
 **Nothing currently declares a dependency on this module.** It sits at the edge
 of the ecosystem, facing the operator.
 
-**Deliberately out of scope**, because a sibling module owns it:
-
-| Concern | Owner |
-|---|---|
-| Serving Active Directory Web Services, to these cmdlets and to Windows clients | `samba-adws` |
-| Provisioning the domain controller, and `smb.conf` | `samba-dc-role` |
-| Replication and database health checks | `samba-domain-health` |
-| Group Policy authoring, and applying policy on Linux | `samba-gpo-engine`, `gpo-agent-linux` |
-| Certificate services and enrolment | `samba-adcs` |
-| A graphical administration console | `hardensamba-webui` |
-| Joining a Debian machine to the domain | `linux-domain-join` |
-| Migration from a Microsoft forest | `ad-migration-toolkit` |
-| Backup and restore of the domain | `samba-domain-backup` |
-| Cross-module interoperability testing | `interop-test-suite` |
-| The ecosystem's APT repository, the package's future home | `hardensamba-apt` |
+**Deliberately out of scope**: serving Active Directory Web Services, to these
+cmdlets and to Windows clients, which `samba-adws` owns. So are provisioning the
+domain controller and `smb.conf`, replication and database health checks, Group
+Policy, certificate services, joining a Debian machine to the domain, migration
+from a Microsoft forest, and backup and restore of the domain.
 
 Some cmdlets need behaviour the server does not have yet: replication state,
 W7, needs data from Samba and the server. The Recycle Bin, W6, needs a
