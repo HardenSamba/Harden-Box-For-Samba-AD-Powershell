@@ -72,4 +72,4 @@ Lead with a verdict: compliant, or N violations. Then one line per violation:
 sees patterns rather than a flat list. If the diff is compliant, say so in one
 line and stop.
 
-Contract: https://github.com/HardenSamba/hardensamba-modulekit
+Contract: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/blob/38518f4332f589700ff21bf0a2b7d97b769e7557/CONTRACT.md

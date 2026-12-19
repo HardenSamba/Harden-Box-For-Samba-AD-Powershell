@@ -34,7 +34,7 @@ PowerShell of the `windows-latest` image.
 candidate: Debian carries neither PowerShell nor the .NET 8 SDK. Contract rule
 7.2 requires runtime dependencies to be Debian stable packages; whether an
 external repository satisfies it is open in
-[hardensamba-modulekit#6](https://github.com/HardenSamba/hardensamba-modulekit/issues/6).
+[modulekit issue #6](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/issues/6).
 The .NET SDK is a build dependency only, and nothing of it is installed with the
 package.
 

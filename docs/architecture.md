@@ -22,7 +22,7 @@ the package checks, which run at build time only.
 PowerShell itself is not in the official Debian stable archive. It remains a
 hard dependency because the module has no useful cmdlet surface without it.
 The conflict between that fact and contracts 7.2 and 11.3 is tracked in
-[hardensamba-modulekit#6](https://github.com/HardenSamba/hardensamba-modulekit/issues/6).
+[modulekit issue #6](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/issues/6).
 That question stays open, and this repository publishes its own archive meanwhile;
 it does not silently weaken the relationship to `Recommends`.
 

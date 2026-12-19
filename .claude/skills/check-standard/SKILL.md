@@ -29,7 +29,10 @@ comment above every class and function.
 
 ## If modulekit is not installed
 
-    git clone https://github.com/HardenSamba/hardensamba-modulekit /tmp/mk
+    # modulekit remains at commit 38518f4 of the repository formerly named
+    # hardensamba-modulekit; its main branch now holds another module.
+    git clone https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication /tmp/mk
+    git -C /tmp/mk checkout --quiet 38518f4332f589700ff21bf0a2b7d97b769e7557
     PYTHONPATH=/tmp/mk/src python -m modulekit.cli validate .
     PYTHONPATH=/tmp/mk/src python -m modulekit.cli lint csharp/codegen
 

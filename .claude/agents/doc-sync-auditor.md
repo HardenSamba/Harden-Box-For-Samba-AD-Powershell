@@ -54,4 +54,4 @@ For each gap: what changed, why it is behavioural, and the exact file and
 section to update. If the documentation is in step with the code, say so in one
 line. Do not invent gaps to look useful.
 
-Contract: https://github.com/HardenSamba/hardensamba-modulekit
+Contract: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/blob/38518f4332f589700ff21bf0a2b7d97b769e7557/CONTRACT.md

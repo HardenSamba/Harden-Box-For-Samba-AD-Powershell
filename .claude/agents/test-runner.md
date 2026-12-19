@@ -63,4 +63,4 @@ Never report success when a step was skipped. If you could not run something,
 say which step and why. An incomplete run reported as green is worse than a red
 one.
 
-Contract: https://github.com/HardenSamba/hardensamba-modulekit
+Contract: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/blob/38518f4332f589700ff21bf0a2b7d97b769e7557/CONTRACT.md
